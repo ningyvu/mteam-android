@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -48,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -60,8 +64,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -87,6 +93,7 @@ fun TorrentListScreen(
     viewModel: TorrentListViewModel,
     showAdultCategory: Boolean,
     barsVisible: Boolean,
+    scrollToTopTrigger: Int,
     onBarsVisibilityChange: (Boolean) -> Unit,
     onTorrentClick: (TorrentItem) -> Unit,
     modifier: Modifier = Modifier,
@@ -95,6 +102,7 @@ fun TorrentListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var showDiscountMenu by remember { mutableStateOf(false) }
 
     val topSections = remember(showAdultCategory) {
@@ -154,6 +162,28 @@ fun TorrentListScreen(
             listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 16
         }
     }
+    val showScrollToTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex >= 2
+        }
+    }
+
+    fun scrollToTopSmoothly() {
+        onBarsVisibilityChange(true)
+        scope.launch {
+            if (listState.firstVisibleItemIndex > 12) {
+                listState.scrollToItem(8)
+            }
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > 0) {
+            scrollToTopSmoothly()
+        }
+    }
+
     LaunchedEffect(isAtTop) {
         if (isAtTop && !barsVisible) {
             onBarsVisibilityChange(true)
@@ -190,6 +220,25 @@ fun TorrentListScreen(
         modifier = modifier,
         contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = showScrollToTop,
+                enter = fadeIn() + scaleIn(),
+                exit = fadeOut() + scaleOut(),
+            ) {
+                SmallFloatingActionButton(
+                    onClick = { scrollToTopSmoothly() },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = if (!barsVisible) Modifier.navigationBarsPadding() else Modifier,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = "回到顶部",
+                    )
+                }
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier

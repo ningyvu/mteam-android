@@ -181,6 +181,8 @@ private fun HomeScaffold(
 ) {
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var barsVisible by rememberSaveable { mutableStateOf(true) }
+    var torrentsScrollTopTrigger by remember { mutableIntStateOf(0) }
+    var favoritesScrollTopTrigger by remember { mutableIntStateOf(0) }
     val config by container.configStorage.configFlow.collectAsStateWithLifecycle()
 
     val torrentsViewModel: TorrentListViewModel = viewModel(
@@ -241,10 +243,18 @@ private fun HomeScaffold(
                             selected = selectedTabIndex == index,
                             onClick = {
                                 barsVisible = true
-                                if (tab == HomeTab.FAVORITES) {
-                                    favoritesViewModel.refresh()
+                                if (selectedTabIndex == index) {
+                                    when (tab) {
+                                        HomeTab.TORRENTS -> torrentsScrollTopTrigger++
+                                        HomeTab.FAVORITES -> favoritesScrollTopTrigger++
+                                        else -> Unit
+                                    }
+                                } else {
+                                    if (tab == HomeTab.FAVORITES) {
+                                        favoritesViewModel.refresh()
+                                    }
+                                    selectedTabIndex = index
                                 }
-                                selectedTabIndex = index
                             },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) },
@@ -264,6 +274,7 @@ private fun HomeScaffold(
                     viewModel = torrentsViewModel,
                     showAdultCategory = config.showAdult,
                     barsVisible = barsVisible,
+                    scrollToTopTrigger = torrentsScrollTopTrigger,
                     onBarsVisibilityChange = { barsVisible = it },
                     onTorrentClick = onOpenDetail,
                 )
@@ -274,6 +285,7 @@ private fun HomeScaffold(
                     viewModel = favoritesViewModel,
                     showAdultCategory = config.showAdult,
                     barsVisible = barsVisible,
+                    scrollToTopTrigger = favoritesScrollTopTrigger,
                     onBarsVisibilityChange = { barsVisible = it },
                     onTorrentClick = onOpenDetail,
                 )
