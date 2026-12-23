@@ -171,9 +171,6 @@ fun TorrentListScreen(
     fun scrollToTopSmoothly() {
         onBarsVisibilityChange(true)
         scope.launch {
-            if (listState.firstVisibleItemIndex > 12) {
-                listState.scrollToItem(8)
-            }
             listState.animateScrollToItem(0)
         }
     }

@@ -182,9 +182,6 @@ fun TorrentDetailScreen(
                 SmallFloatingActionButton(
                     onClick = {
                         scope.launch {
-                            if (listState.firstVisibleItemIndex > 12) {
-                                listState.scrollToItem(8)
-                            }
                             listState.animateScrollToItem(0)
                         }
                     },
