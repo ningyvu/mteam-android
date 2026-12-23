@@ -1,12 +1,16 @@
 package com.ningyvu.mteam.ui.components
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -14,7 +18,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,15 +60,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.exp
 
 private data class HeroTransform(
     val scale: Float,
@@ -88,6 +95,7 @@ fun ImagePreviewOverlay(
     val scope = rememberCoroutineScope()
 
     var overlaySize by remember { mutableStateOf(IntSize.Zero) }
+    var showChrome by remember { mutableStateOf(true) }
 
     // Open animation: 0f (at sourceBounds) -> 1f (full-screen)
     val openProgress = remember { Animatable(0f) }
@@ -124,7 +132,11 @@ fun ImagePreviewOverlay(
         )
     }
 
-    fun triggerAnimatedDismiss(fromDragY: Float = 0f, fromDragScale: Float = 1f, fromAlphaFactor: Float = 1f) {
+    fun triggerAnimatedDismiss(
+        fromDragY: Float = 0f,
+        fromDragScale: Float = 1f,
+        fromAlphaFactor: Float = 1f,
+    ) {
         if (isDismissing) return
         isDismissing = true
         releaseScale = fromDragScale
@@ -166,7 +178,6 @@ fun ImagePreviewOverlay(
         containerScale = lerp(releaseScale, target.scale, t)
         containerTx = lerp(0f, target.tx, t)
         containerTy = lerp(releaseTy, target.ty, t)
-        // Keep image solid while flying back to target thumbnail, fading smoothly at the very end
         containerAlpha = if (hasReturnBounds) {
             ((1f - t) * 3.5f).coerceIn(0f, 1f)
         } else {
@@ -208,7 +219,7 @@ fun ImagePreviewOverlay(
                 imageUrl = images[page],
                 isCurrentPage = pagerState.currentPage == page,
                 isDismissing = isDismissing,
-                onSingleTap = { triggerAnimatedDismiss() },
+                onSingleTap = { showChrome = !showChrome },
                 onVerticalDragChange = { dy, scale, alphaFactor ->
                     liveDragY = dy
                     liveDragScale = scale
@@ -224,38 +235,45 @@ fun ImagePreviewOverlay(
             )
         }
 
-        // Top bar: always shows current/total counter + close button
-        Row(
+        // Top bar: current/total counter + close button (toggled by single tap)
+        AnimatedVisibility(
+            visible = showChrome && !isDismissing,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .graphicsLayer { alpha = chromeAlpha },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(18.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${pagerState.currentPage + 1} / ${images.size}",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-            }
+                Surface(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${images.size}",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
 
-            IconButton(
-                onClick = { triggerAnimatedDismiss() },
-                modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "关闭",
-                    tint = Color.White,
-                )
+                IconButton(
+                    onClick = { triggerAnimatedDismiss() },
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "关闭",
+                        tint = Color.White,
+                    )
+                }
             }
         }
     }
@@ -276,8 +294,12 @@ private fun ZoomableDismissibleImagePage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
+
     val dismissThresholdPx = with(density) { 100.dp.toPx() }
     val touchSlopPx = with(density) { 8.dp.toPx() }
+    val doubleTapSlopPx = with(density) { 56.dp.toPx() }
+    val oneHandZoomPxPerLogUnit = with(density) { 190.dp.toPx() }
 
     val scaleAnim = remember { Animatable(1f) }
     val offsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
@@ -313,6 +335,29 @@ private fun ZoomableDismissibleImagePage(
         return (1f - abs(dy) / (h * 0.48f)).coerceIn(0.15f, 1f)
     }
 
+    fun animateDoubleTapZoom(tapOffset: Offset) {
+        scope.launch {
+            val animSpecFloat = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
+            val animSpecOffset = tween<Offset>(durationMillis = 260, easing = FastOutSlowInEasing)
+
+            if (scaleAnim.value > 1.2f) {
+                coroutineScope {
+                    launch { scaleAnim.animateTo(1f, animSpecFloat) }
+                    launch { offsetAnim.animateTo(Offset.Zero, animSpecOffset) }
+                }
+            } else {
+                val targetScale = 2.6f
+                val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
+                val rawTargetOffset = (center - tapOffset) * (targetScale - 1f)
+                val clamped = clampOffset(rawTargetOffset, targetScale)
+                coroutineScope {
+                    launch { scaleAnim.animateTo(targetScale, animSpecFloat) }
+                    launch { offsetAnim.animateTo(clamped, animSpecOffset) }
+                }
+            }
+        }
+    }
+
     val imageRequest = remember(imageUrl, retryNonce) {
         ImageRequest.Builder(context)
             .data(imageUrl)
@@ -326,40 +371,111 @@ private fun ZoomableDismissibleImagePage(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { containerSize = it }
-            .pointerInput(isDismissing) {
+            .pointerInput(dismissThresholdPx, touchSlopPx, isDismissing) {
                 if (isDismissing) return@pointerInput
-                detectTapGestures(
-                    onTap = { onSingleTap() },
-                    onDoubleTap = { tapOffset ->
-                        scope.launch {
-                            val animSpecFloat = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
-                            val animSpecOffset = tween<Offset>(durationMillis = 260, easing = FastOutSlowInEasing)
+                var lastTapUpTime = 0L
+                var lastTapUpPos = Offset.Zero
+                var pendingSingleTapJob: Job? = null
 
-                            if (scaleAnim.value > 1.2f) {
-                                coroutineScope {
-                                    launch { scaleAnim.animateTo(1f, animSpecFloat) }
-                                    launch { offsetAnim.animateTo(Offset.Zero, animSpecOffset) }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downTime = SystemClock.uptimeMillis()
+                    val downPos = down.position
+
+                    val isSecondTap = lastTapUpTime > 0L &&
+                        (downTime - lastTapUpTime) <= viewConfig.doubleTapTimeoutMillis &&
+                        (downPos - lastTapUpPos).getDistance() <= doubleTapSlopPx
+
+                    if (isSecondTap) {
+                        // Cancel pending single-tap chrome toggle; enter double-tap / double-tap-and-drag zoom
+                        pendingSingleTapJob?.cancel()
+                        pendingSingleTapJob = null
+                        lastTapUpTime = 0L
+
+                        val startScale = scaleAnim.value
+                        val startOffset = offsetAnim.value
+                        val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
+                        val anchorFromCenter = downPos - center
+                        var oneHandDragStarted = false
+                        var switchedToPinch = false
+                        var cumulativeDy = 0f
+
+                        do {
+                            val event = awaitPointerEvent()
+                            val pointerCount = event.changes.count { it.pressed }
+                            if (pointerCount >= 2) {
+                                switchedToPinch = true
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                val prevScale = scaleAnim.value
+                                val nextScale = (prevScale * zoomChange).coerceIn(1f, 4.5f)
+                                val nextOffset = if (nextScale <= 1.01f) {
+                                    Offset.Zero
+                                } else {
+                                    val centroid = event.calculateCentroid(useCurrent = false)
+                                    val zoomDelta = if (prevScale > 0f) nextScale / prevScale else 1f
+                                    val adjusted = if (centroid != Offset.Unspecified) {
+                                        val fromCenter = centroid - center
+                                        (offsetAnim.value - fromCenter) * zoomDelta + fromCenter + panChange
+                                    } else {
+                                        offsetAnim.value + panChange
+                                    }
+                                    clampOffset(adjusted, nextScale)
                                 }
-                            } else {
-                                val targetScale = 2.6f
-                                val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
-                                val rawTargetOffset = (center - tapOffset) * (targetScale - 1f)
-                                val clamped = clampOffset(rawTargetOffset, targetScale)
+                                scope.launch {
+                                    scaleAnim.snapTo(nextScale)
+                                    offsetAnim.snapTo(nextOffset)
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (pointerCount == 1 && !switchedToPinch) {
+                                val pan = event.calculatePan()
+                                if (pan != Offset.Zero) {
+                                    cumulativeDy += pan.y
+                                    if (!oneHandDragStarted && abs(cumulativeDy) > touchSlopPx) {
+                                        oneHandDragStarted = true
+                                    }
+                                    if (oneHandDragStarted) {
+                                        // Drag down -> zoom in, drag up -> zoom out (Google Photos / Maps standard)
+                                        val factor = exp((cumulativeDy / oneHandZoomPxPerLogUnit).toDouble()).toFloat()
+                                        val nextScale = (startScale * factor).coerceIn(1f, 4.5f)
+                                        val nextOffset = if (nextScale <= 1.01f) {
+                                            Offset.Zero
+                                        } else {
+                                            val ratio = if (startScale > 0f) nextScale / startScale else 1f
+                                            val target = (startOffset - anchorFromCenter) * ratio + anchorFromCenter
+                                            clampOffset(target, nextScale)
+                                        }
+                                        scope.launch {
+                                            scaleAnim.snapTo(nextScale)
+                                            offsetAnim.snapTo(nextOffset)
+                                        }
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+
+                        if (!oneHandDragStarted && !switchedToPinch) {
+                            // Classic double tap without hold-drag -> animated 1x <-> 2.6x zoom
+                            animateDoubleTapZoom(downPos)
+                        } else if (scaleAnim.value < 1.05f && (scaleAnim.value != 1f || offsetAnim.value != Offset.Zero)) {
+                            scope.launch {
+                                val specF = tween<Float>(180, easing = FastOutSlowInEasing)
+                                val specO = tween<Offset>(180, easing = FastOutSlowInEasing)
                                 coroutineScope {
-                                    launch { scaleAnim.animateTo(targetScale, animSpecFloat) }
-                                    launch { offsetAnim.animateTo(clamped, animSpecOffset) }
+                                    launch { scaleAnim.animateTo(1f, specF) }
+                                    launch { offsetAnim.animateTo(Offset.Zero, specO) }
                                 }
                             }
                         }
-                    },
-                )
-            }
-            .pointerInput(dismissThresholdPx, touchSlopPx, isDismissing) {
-                if (isDismissing) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                        return@awaitEachGesture
+                    }
+
+                    // Regular first touch: tap, pinch, pan (when zoomed), horizontal page swipe, or vertical swipe-to-dismiss
                     var verticalDismissLocked = false
                     var horizontalSwipeLocked = false
+                    var movedBeyondSlop = false
+                    var usedMultiTouch = false
                     var totalDx = 0f
                     var totalDy = 0f
                     var currentDragY = 0f
@@ -373,7 +489,16 @@ private fun ZoomableDismissibleImagePage(
                         val isZooming = pointerCount >= 2 || abs(zoomChange - 1f) > 0.005f
                         val isZoomed = scaleAnim.value > 1.02f
 
+                        if (pointerCount >= 2) usedMultiTouch = true
+
                         if (isZooming || isZoomed) {
+                            if (panChange != Offset.Zero || abs(zoomChange - 1f) > 0.005f) {
+                                totalDx += panChange.x
+                                totalDy += panChange.y
+                                if (abs(totalDx) > touchSlopPx || abs(totalDy) > touchSlopPx || isZooming) {
+                                    movedBeyondSlop = true
+                                }
+                            }
                             if (verticalDismissLocked) {
                                 verticalDismissLocked = false
                                 currentDragY = 0f
@@ -405,6 +530,9 @@ private fun ZoomableDismissibleImagePage(
                         } else if (pointerCount == 1 && panChange != Offset.Zero) {
                             totalDx += panChange.x
                             totalDy += panChange.y
+                            if (abs(totalDx) > touchSlopPx || abs(totalDy) > touchSlopPx) {
+                                movedBeyondSlop = true
+                            }
 
                             if (!verticalDismissLocked && !horizontalSwipeLocked) {
                                 if (abs(totalDy) > touchSlopPx && abs(totalDy) > abs(totalDx) * 1.2f) {
@@ -428,16 +556,25 @@ private fun ZoomableDismissibleImagePage(
                         }
                     } while (event.changes.any { it.pressed })
 
-                    if (verticalDismissLocked) {
+                    val upTime = SystemClock.uptimeMillis()
+                    if (!movedBeyondSlop && !usedMultiTouch && (upTime - downTime) <= viewConfig.longPressTimeoutMillis) {
+                        // Candidate first tap: wait doubleTapTimeout before treating as single tap (chrome toggle)
+                        lastTapUpTime = upTime
+                        lastTapUpPos = downPos
+                        pendingSingleTapJob?.cancel()
+                        pendingSingleTapJob = scope.launch {
+                            delay(viewConfig.doubleTapTimeoutMillis)
+                            onSingleTap()
+                        }
+                    } else if (verticalDismissLocked) {
+                        lastTapUpTime = 0L
                         if (abs(currentDragY) > dismissThresholdPx) {
-                            // Hand off exact release pose to ImagePreviewOverlay so it morphs right back to sourceBounds!
                             onVerticalDismiss(
                                 currentDragY,
                                 dragScaleFor(currentDragY),
                                 dragAlphaFor(currentDragY),
                             )
                         } else {
-                            // Spring cleanly back to center
                             val startY = currentDragY
                             scope.launch {
                                 dragBackAnim.snapTo(startY)

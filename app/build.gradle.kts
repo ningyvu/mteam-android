@@ -23,8 +23,8 @@ android {
         applicationId = "com.ningyvu.mteam"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.1.0-dev.13"
+        versionCode = 14
+        versionName = "0.1.0-dev.14"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
