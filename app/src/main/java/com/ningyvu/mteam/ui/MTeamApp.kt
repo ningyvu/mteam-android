@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -35,6 +36,8 @@ import com.ningyvu.mteam.AppContainer
 import com.ningyvu.mteam.data.model.TorrentItem
 import com.ningyvu.mteam.ui.components.UpdateDialog
 import com.ningyvu.mteam.ui.components.UpdateViewModel
+import com.ningyvu.mteam.ui.screens.cards.CardsScreen
+import com.ningyvu.mteam.ui.screens.cards.CardsViewModel
 import com.ningyvu.mteam.ui.screens.detail.TorrentDetailScreen
 import com.ningyvu.mteam.ui.screens.detail.TorrentDetailViewModel
 import com.ningyvu.mteam.ui.screens.profile.ProfileScreen
@@ -54,6 +57,7 @@ private object Routes {
 
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     TORRENTS("资源", Icons.Default.Explore),
+    CARDS("集卡", Icons.Default.Style),
     FAVORITES("收藏", Icons.Default.Bookmark),
     PROFILE("我的", Icons.Default.Person),
 }
@@ -175,6 +179,10 @@ private fun HomeScaffold(
         key = "tab_torrents",
         factory = TorrentListViewModel.factory(container.repository, onlyFav = false),
     )
+    val cardsViewModel: CardsViewModel = viewModel(
+        key = "tab_cards",
+        factory = CardsViewModel.factory(container.cardRepository),
+    )
     val favoritesViewModel: TorrentListViewModel = viewModel(
         key = "tab_favorites",
         factory = TorrentListViewModel.factory(container.repository, onlyFav = true),
@@ -242,6 +250,9 @@ private fun HomeScaffold(
                     viewModel = torrentsViewModel,
                     showAdultCategory = config.showAdult,
                     onTorrentClick = onOpenDetail,
+                )
+                HomeTab.CARDS -> CardsScreen(
+                    viewModel = cardsViewModel,
                 )
                 HomeTab.FAVORITES -> TorrentListScreen(
                     viewModel = favoritesViewModel,

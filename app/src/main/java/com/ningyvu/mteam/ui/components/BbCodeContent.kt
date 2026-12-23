@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Refresh
@@ -37,8 +37,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
@@ -83,7 +84,6 @@ fun BbCodeContent(
     }
 }
 
-@Suppress("DEPRECATION")
 @Composable
 fun BbBlockItem(
     block: BbBlock,
@@ -91,7 +91,6 @@ fun BbBlockItem(
     onImageClick: (images: List<String>, index: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val uriHandler = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
     val quoteBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
 
@@ -101,37 +100,32 @@ fun BbBlockItem(
                 buildAnnotatedString {
                     append(block.text)
                     block.links.forEach { link ->
-                        addStyle(
-                            style = SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
+                        addLink(
+                            url = LinkAnnotation.Url(
+                                url = link.url,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(
+                                        color = linkColor,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
+                                ),
                             ),
-                            start = link.start,
-                            end = link.end,
-                        )
-                        addStringAnnotation(
-                            tag = "URL",
-                            annotation = link.url,
                             start = link.start,
                             end = link.end,
                         )
                     }
                 }
             }
-            ClickableText(
-                text = annotated,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 22.sp,
-                ),
-                modifier = modifier,
-                onClick = { offset ->
-                    annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                        .firstOrNull()?.let { annotation ->
-                            runCatching { uriHandler.openUri(annotation.item) }
-                        }
-                },
-            )
+            SelectionContainer {
+                Text(
+                    text = annotated,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 22.sp,
+                    ),
+                    modifier = modifier,
+                )
+            }
         }
 
         is BbBlock.Image -> {
@@ -160,12 +154,14 @@ fun BbBlockItem(
                         )
                     },
             ) {
-                Text(
-                    text = block.text,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
-                )
+                SelectionContainer {
+                    Text(
+                        text = block.text,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
+                    )
+                }
             }
         }
 
@@ -180,15 +176,17 @@ fun BbBlockItem(
                         .horizontalScroll(rememberScrollState())
                         .padding(12.dp),
                 ) {
-                    Text(
-                        text = block.text,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = block.text,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }

@@ -7,6 +7,7 @@ import com.ningyvu.mteam.data.local.SecureConfigStorage
 import com.ningyvu.mteam.data.model.TorrentItem
 import com.ningyvu.mteam.data.remote.AppUpdateService
 import com.ningyvu.mteam.data.remote.MTeamNetworkClient
+import com.ningyvu.mteam.data.repository.MTeamCardRepository
 import com.ningyvu.mteam.data.repository.MTeamRepository
 import java.util.concurrent.ConcurrentHashMap
 
@@ -16,6 +17,9 @@ class AppContainer(application: Application) {
     val repository: MTeamRepository = MTeamRepository(
         apiService = networkClient.apiService,
         networkClient = networkClient,
+    )
+    val cardRepository: MTeamCardRepository = MTeamCardRepository(
+        apiService = networkClient.apiService,
     )
     val updateService: AppUpdateService = AppUpdateService()
     val imageLoader: ImageLoader = networkClient.createImageLoader(application)

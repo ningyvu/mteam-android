@@ -128,8 +128,8 @@ data class CategoryTree(
         if (!subCategoryId.isNullOrBlank()) {
             return listOf(subCategoryId)
         }
-        // Top-level shortcut modes (all / official) don't need explicit category IDs
-        if (group.id == GROUP_ID_ALL || group.id == GROUP_ID_OFFICIAL) {
+        // Top-level shortcut modes (all / official / all-adult) don't need explicit category IDs
+        if (group.id == GROUP_ID_ALL || group.id == GROUP_ID_OFFICIAL || group.id == GROUP_ID_ADULT_ALL) {
             return emptyList()
         }
         return if (group.children.isNotEmpty()) {
@@ -144,6 +144,7 @@ data class CategoryTree(
     companion object {
         const val GROUP_ID_ALL = "_all"
         const val GROUP_ID_OFFICIAL = "_official"
+        const val GROUP_ID_ADULT_ALL = "_adult_all"
 
         fun defaultFallback(): CategoryTree = CategoryTree(
             groups = listOf(
