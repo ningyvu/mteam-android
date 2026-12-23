@@ -1,6 +1,12 @@
 package com.ningyvu.mteam.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -19,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -173,6 +180,7 @@ private fun HomeScaffold(
     onLoggedOut: () -> Unit,
 ) {
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var barsVisible by rememberSaveable { mutableStateOf(true) }
     val config by container.configStorage.configFlow.collectAsStateWithLifecycle()
 
     val torrentsViewModel: TorrentListViewModel = viewModel(
@@ -219,23 +227,29 @@ private fun HomeScaffold(
     )
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            NavigationBar {
-                HomeTab.entries.forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = selectedTabIndex == index,
-                        onClick = {
-                            if (selectedTabIndex == index && tab == HomeTab.FAVORITES) {
-                                favoritesViewModel.refresh()
-                            } else if (selectedTabIndex != index && tab == HomeTab.FAVORITES) {
-                                favoritesViewModel.refresh()
-                            }
-                            selectedTabIndex = index
-                        },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                    )
+            AnimatedVisibility(
+                visible = barsVisible,
+                enter = slideInVertically { it } + expandVertically(),
+                exit = slideOutVertically { it } + shrinkVertically(),
+            ) {
+                NavigationBar {
+                    HomeTab.entries.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = selectedTabIndex == index,
+                            onClick = {
+                                barsVisible = true
+                                if (tab == HomeTab.FAVORITES) {
+                                    favoritesViewModel.refresh()
+                                }
+                                selectedTabIndex = index
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                        )
+                    }
                 }
             }
         },
@@ -249,6 +263,8 @@ private fun HomeScaffold(
                 HomeTab.TORRENTS -> TorrentListScreen(
                     viewModel = torrentsViewModel,
                     showAdultCategory = config.showAdult,
+                    barsVisible = barsVisible,
+                    onBarsVisibilityChange = { barsVisible = it },
                     onTorrentClick = onOpenDetail,
                 )
                 HomeTab.CARDS -> CardsScreen(
@@ -257,6 +273,8 @@ private fun HomeScaffold(
                 HomeTab.FAVORITES -> TorrentListScreen(
                     viewModel = favoritesViewModel,
                     showAdultCategory = config.showAdult,
+                    barsVisible = barsVisible,
+                    onBarsVisibilityChange = { barsVisible = it },
                     onTorrentClick = onOpenDetail,
                 )
                 HomeTab.PROFILE -> ProfileScreen(

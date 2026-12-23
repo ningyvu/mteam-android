@@ -1,22 +1,33 @@
 package com.ningyvu.mteam.ui.screens.torrents
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -35,12 +46,11 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -50,10 +60,18 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,6 +86,8 @@ import com.ningyvu.mteam.ui.components.TorrentCard
 fun TorrentListScreen(
     viewModel: TorrentListViewModel,
     showAdultCategory: Boolean,
+    barsVisible: Boolean,
+    onBarsVisibilityChange: (Boolean) -> Unit,
     onTorrentClick: (TorrentItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,6 +115,51 @@ fun TorrentListScreen(
         level1Groups.firstOrNull { it.id == state.selectedLevel1Id }
     }
 
+    // Auto-hide top & bottom bars when scrolling down, restore when scrolling up or near top
+    val currentBarsVisible by rememberUpdatedState(barsVisible)
+    val currentCallback by rememberUpdatedState(onBarsVisibilityChange)
+    val thresholdPx = with(LocalDensity.current) { 28.dp.toPx() }
+
+    val nestedScrollConnection = remember(listState, thresholdPx) {
+        object : NestedScrollConnection {
+            private var accumulated = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy == 0f) return Offset.Zero
+
+                // Reset accumulator on direction reversal
+                if ((dy < 0f && accumulated > 0f) || (dy > 0f && accumulated < 0f)) {
+                    accumulated = 0f
+                }
+                accumulated += dy
+
+                if (accumulated < -thresholdPx && currentBarsVisible) {
+                    // Only hide once user actually scrolled past the very top
+                    if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 40) {
+                        currentCallback(false)
+                        accumulated = 0f
+                    }
+                } else if (accumulated > thresholdPx && !currentBarsVisible) {
+                    currentCallback(true)
+                    accumulated = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val isAtTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 16
+        }
+    }
+    LaunchedEffect(isAtTop) {
+        if (isAtTop && !barsVisible) {
+            onBarsVisibilityChange(true)
+        }
+    }
+
     LaunchedEffect(showAdultCategory) {
         viewModel.ensureAdultVisibility(showAdultCategory)
     }
@@ -120,8 +185,10 @@ fun TorrentListScreen(
         }
     }
 
+    // Only apply statusBars inset here; bottom navigation padding is owned by HomeScaffold (no double bottom gap!)
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { innerPadding ->
         Column(
@@ -129,197 +196,278 @@ fun TorrentListScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Search box + compact discount dropdown
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Collapsible top chrome (search + discount + 3-tier categories)
+            AnimatedVisibility(
+                visible = barsVisible,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
             ) {
-                OutlinedTextField(
-                    value = state.keyword,
-                    onValueChange = viewModel::onKeywordChange,
-                    placeholder = {
-                        Text(if (viewModel.onlyFav) "搜索我的收藏..." else "搜索 M-Team 种子...")
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = "搜索")
-                    },
-                    trailingIcon = {
-                        if (state.keyword.isNotEmpty()) {
-                            IconButton(onClick = {
-                                keyboardController?.hide()
-                                viewModel.clearSearch()
-                            }) {
-                                Icon(Icons.Default.Clear, contentDescription = "清除")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Unified 44.dp height Search Bar + matching 44.dp Discount Dropdown
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "搜索",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (state.keyword.isEmpty()) {
+                                        Text(
+                                            text = if (viewModel.onlyFav) "搜索我的收藏..." else "搜索 M-Team 种子...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = state.keyword,
+                                        onValueChange = viewModel::onKeywordChange,
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(
+                                            onSearch = {
+                                                keyboardController?.hide()
+                                                viewModel.submitSearch()
+                                            },
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (state.keyword.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            viewModel.clearSearch()
+                                        },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Clear,
+                                            contentDescription = "清除",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            keyboardController?.hide()
-                            viewModel.submitSearch()
-                        },
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
 
-                Box {
-                    FilterChip(
-                        selected = state.discountFilter != DiscountFilter.ALL,
-                        onClick = { showDiscountMenu = true },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.FilterList,
-                                contentDescription = "优惠筛选",
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                        label = {
-                            Text(
-                                if (state.discountFilter == DiscountFilter.ALL) "优惠" else state.discountFilter.label,
-                            )
-                        },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                    )
-                    DropdownMenu(
-                        expanded = showDiscountMenu,
-                        onDismissRequest = { showDiscountMenu = false },
-                    ) {
-                        DiscountFilter.entries.forEach { filter ->
-                            DropdownMenuItem(
-                                text = { Text(filter.label) },
-                                onClick = {
-                                    showDiscountMenu = false
-                                    viewModel.selectDiscount(filter)
+                        // Exact same 44.dp height Discount Dropdown Button
+                        val isDiscountActive = state.discountFilter != DiscountFilter.ALL
+                        Box {
+                            Surface(
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .clickable { showDiscountMenu = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isDiscountActive) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
                                 },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Clear 3-tier category hierarchy (main Torrents tab)
-            if (!viewModel.onlyFav) {
-                // Tier 0 (Top Sections): 综合 / 电影 / 影剧 / 音乐 / 官组 / (成人)
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTabIndex,
-                    edgePadding = 8.dp,
-                    divider = {},
-                ) {
-                    topSections.forEach { section ->
-                        Tab(
-                            selected = state.selectedSection == section,
-                            onClick = { viewModel.selectTopSection(section) },
-                            text = { Text(section.label) },
-                        )
-                    }
-                }
-
-                // Tier 1: Level-1 parent categories (for 综合 / 成人) OR direct children (for 电影 / 影剧 / 音乐)
-                AnimatedVisibility(visible = level1Groups.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        item(key = "l1_all_${state.selectedSection.id}") {
-                            FilterChip(
-                                selected = state.selectedLevel1Id == null,
-                                onClick = { viewModel.selectLevel1Group(null) },
-                                label = { Text("全部${state.selectedSection.label}") },
-                            )
-                        }
-                        items(level1Groups, key = { "l1_${it.id}" }) { group ->
-                            FilterChip(
-                                selected = state.selectedLevel1Id == group.id,
-                                onClick = { viewModel.selectLevel1Group(group.id) },
-                                label = { Text(group.name) },
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = directChildren.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        item(key = "direct_all_${state.selectedSection.id}") {
-                            FilterChip(
-                                selected = state.selectedLevel2Id == null,
-                                onClick = { viewModel.selectLevel2Sub(null) },
-                                label = { Text("全部${state.selectedSection.label}") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isDiscountActive) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                                    },
                                 ),
-                            )
-                        }
-                        items(directChildren, key = { "direct_${it.id}" }) { sub ->
-                            FilterChip(
-                                selected = state.selectedLevel2Id == sub.id,
-                                onClick = { viewModel.selectLevel2Sub(sub.id) },
-                                label = { Text(sub.name) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                            )
-                        }
-                    }
-                }
-
-                // Tier 2: Level-2 leaf categories under the selected Level-1 parent group
-                AnimatedVisibility(visible = level2Children.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        item(key = "l2_all_${state.selectedLevel1Id}") {
-                            FilterChip(
-                                selected = state.selectedLevel2Id == null,
-                                onClick = { viewModel.selectLevel2Sub(null) },
-                                label = {
-                                    Text(
-                                        text = "全部${selectedLevel1Group?.name.orEmpty()}",
-                                        style = MaterialTheme.typography.labelMedium,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterList,
+                                        contentDescription = "优惠筛选",
+                                        tint = if (isDiscountActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(17.dp),
                                     )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                            )
-                        }
-                        items(level2Children, key = { "l2_${it.id}" }) { sub ->
-                            FilterChip(
-                                selected = state.selectedLevel2Id == sub.id,
-                                onClick = { viewModel.selectLevel2Sub(sub.id) },
-                                label = {
                                     Text(
-                                        text = sub.name,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        text = if (isDiscountActive) state.discountFilter.label else "优惠",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (isDiscountActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (isDiscountActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
                                     )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                            )
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = null,
+                                        tint = if (isDiscountActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = showDiscountMenu,
+                                onDismissRequest = { showDiscountMenu = false },
+                            ) {
+                                DiscountFilter.entries.forEach { filter ->
+                                    DropdownMenuItem(
+                                        text = { Text(filter.label) },
+                                        onClick = {
+                                            showDiscountMenu = false
+                                            viewModel.selectDiscount(filter)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Clear 3-tier category hierarchy (main Torrents tab)
+                    if (!viewModel.onlyFav) {
+                        // Tier 0 (Top Sections): 综合 / 电影 / 影剧 / 音乐 / 官组 / (成人)
+                        ScrollableTabRow(
+                            selectedTabIndex = selectedTabIndex,
+                            edgePadding = 8.dp,
+                            divider = {},
+                        ) {
+                            topSections.forEach { section ->
+                                Tab(
+                                    selected = state.selectedSection == section,
+                                    onClick = { viewModel.selectTopSection(section) },
+                                    text = { Text(section.label) },
+                                )
+                            }
+                        }
+
+                        // Tier 1: Level-1 parent categories (for 综合 / 成人)
+                        AnimatedVisibility(visible = level1Groups.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "l1_all_${state.selectedSection.id}") {
+                                    FilterChip(
+                                        selected = state.selectedLevel1Id == null,
+                                        onClick = { viewModel.selectLevel1Group(null) },
+                                        label = { Text("全部${state.selectedSection.label}") },
+                                    )
+                                }
+                                items(level1Groups, key = { "l1_${it.id}" }) { group ->
+                                    FilterChip(
+                                        selected = state.selectedLevel1Id == group.id,
+                                        onClick = { viewModel.selectLevel1Group(group.id) },
+                                        label = { Text(group.name) },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Direct children (for 电影 / 影剧 / 音乐)
+                        AnimatedVisibility(visible = directChildren.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "direct_all_${state.selectedSection.id}") {
+                                    FilterChip(
+                                        selected = state.selectedLevel2Id == null,
+                                        onClick = { viewModel.selectLevel2Sub(null) },
+                                        label = { Text("全部${state.selectedSection.label}") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        ),
+                                    )
+                                }
+                                items(directChildren, key = { "direct_${it.id}" }) { sub ->
+                                    FilterChip(
+                                        selected = state.selectedLevel2Id == sub.id,
+                                        onClick = { viewModel.selectLevel2Sub(sub.id) },
+                                        label = { Text(sub.name) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Tier 2: Level-2 leaf categories under the selected Level-1 parent group
+                        AnimatedVisibility(visible = level2Children.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item(key = "l2_all_${state.selectedLevel1Id}") {
+                                    FilterChip(
+                                        selected = state.selectedLevel2Id == null,
+                                        onClick = { viewModel.selectLevel2Sub(null) },
+                                        label = {
+                                            Text(
+                                                text = "全部${selectedLevel1Group?.name.orEmpty()}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        ),
+                                    )
+                                }
+                                items(level2Children, key = { "l2_${it.id}" }) { sub ->
+                                    FilterChip(
+                                        selected = state.selectedLevel2Id == sub.id,
+                                        onClick = { viewModel.selectLevel2Sub(sub.id) },
+                                        label = {
+                                            Text(
+                                                text = sub.name,
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -329,7 +477,9 @@ fun TorrentListScreen(
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
                 onRefresh = viewModel::refresh,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .nestedScroll(nestedScrollConnection),
             ) {
                 when {
                     state.isLoading && state.items.isEmpty() -> {
@@ -372,6 +522,7 @@ fun TorrentListScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .then(if (!barsVisible) Modifier.navigationBarsPadding() else Modifier)
                                         .padding(vertical = 16.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
