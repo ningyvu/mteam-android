@@ -6,22 +6,37 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -29,11 +44,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.ningyvu.mteam.util.BbBlock
 import com.ningyvu.mteam.util.BbCodeParser
 
-@Suppress("DEPRECATION")
 @Composable
 fun BbCodeContent(
     rawText: String,
@@ -42,9 +58,6 @@ fun BbCodeContent(
 ) {
     val blocks = remember(rawText) { BbCodeParser.parse(rawText) }
     val allImages = remember(blocks) { blocks.filterIsInstance<BbBlock.Image>().map { it.url } }
-    val uriHandler = LocalUriHandler.current
-    val linkColor = MaterialTheme.colorScheme.primary
-    val quoteBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
 
     if (blocks.isEmpty()) {
         Text(
@@ -61,109 +74,210 @@ fun BbCodeContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         blocks.forEach { block ->
-            when (block) {
-                is BbBlock.Text -> {
-                    val annotated = remember(block, linkColor) {
-                        buildAnnotatedString {
-                            append(block.text)
-                            block.links.forEach { link ->
-                                addStyle(
-                                    style = SpanStyle(
-                                        color = linkColor,
-                                        textDecoration = TextDecoration.Underline,
-                                    ),
-                                    start = link.start,
-                                    end = link.end,
-                                )
-                                addStringAnnotation(
-                                    tag = "URL",
-                                    annotation = link.url,
-                                    start = link.start,
-                                    end = link.end,
-                                )
-                            }
-                        }
-                    }
-                    ClickableText(
-                        text = annotated,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            lineHeight = 22.sp,
-                        ),
-                        onClick = { offset ->
-                            annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
-                                .firstOrNull()?.let { annotation ->
-                                    runCatching { uriHandler.openUri(annotation.item) }
-                                }
-                        },
-                    )
-                }
+            BbBlockItem(
+                block = block,
+                allImages = allImages,
+                onImageClick = onImageClick,
+            )
+        }
+    }
+}
 
-                is BbBlock.Image -> {
-                    val imgIndex = remember(allImages, block.url) {
-                        allImages.indexOf(block.url).coerceAtLeast(0)
-                    }
-                    AsyncImage(
-                        model = block.url,
-                        contentDescription = "详情图片",
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 120.dp, max = 520.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onImageClick(allImages, imgIndex) },
-                    )
-                }
+@Suppress("DEPRECATION")
+@Composable
+fun BbBlockItem(
+    block: BbBlock,
+    allImages: List<String>,
+    onImageClick: (images: List<String>, index: Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uriHandler = LocalUriHandler.current
+    val linkColor = MaterialTheme.colorScheme.primary
+    val quoteBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
 
-                is BbBlock.Quote -> {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .drawBehind {
-                                drawLine(
-                                    color = quoteBorderColor,
-                                    start = Offset(0f, 8.dp.toPx()),
-                                    end = Offset(0f, size.height - 8.dp.toPx()),
-                                    strokeWidth = 3.dp.toPx(),
-                                )
-                            },
-                    ) {
-                        Text(
-                            text = block.text,
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
+    when (block) {
+        is BbBlock.Text -> {
+            val annotated = remember(block, linkColor) {
+                buildAnnotatedString {
+                    append(block.text)
+                    block.links.forEach { link ->
+                        addStyle(
+                            style = SpanStyle(
+                                color = linkColor,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            start = link.start,
+                            end = link.end,
+                        )
+                        addStringAnnotation(
+                            tag = "URL",
+                            annotation = link.url,
+                            start = link.start,
+                            end = link.end,
                         )
                     }
                 }
-
-                is BbBlock.Code -> {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(12.dp),
-                        ) {
-                            Text(
-                                text = block.text,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+            }
+            ClickableText(
+                text = annotated,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    lineHeight = 22.sp,
+                ),
+                modifier = modifier,
+                onClick = { offset ->
+                    annotated.getStringAnnotations(tag = "URL", start = offset, end = offset)
+                        .firstOrNull()?.let { annotation ->
+                            runCatching { uriHandler.openUri(annotation.item) }
                         }
-                    }
+                },
+            )
+        }
+
+        is BbBlock.Image -> {
+            val imgIndex = remember(allImages, block.url) {
+                allImages.indexOf(block.url).coerceAtLeast(0)
+            }
+            RetryableInlineImage(
+                url = block.url,
+                onClick = { onImageClick(allImages, imgIndex) },
+                modifier = modifier,
+            )
+        }
+
+        is BbBlock.Quote -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        drawLine(
+                            color = quoteBorderColor,
+                            start = Offset(0f, 8.dp.toPx()),
+                            end = Offset(0f, size.height - 8.dp.toPx()),
+                            strokeWidth = 3.dp.toPx(),
+                        )
+                    },
+            ) {
+                Text(
+                    text = block.text,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
+                )
+            }
+        }
+
+        is BbBlock.Code -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(8.dp),
+                modifier = modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = block.text,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RetryableInlineImage(
+    url: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var retryNonce by remember(url) { mutableIntStateOf(0) }
+
+    val imageRequest = remember(url, retryNonce) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .setParameter("retry", retryNonce, memoryCacheKey = null)
+            // Software bitmap avoids silent blank draws on ultra-tall PT screenshot contact sheets
+            .allowHardware(false)
+            .precision(Precision.INEXACT)
+            .crossfade(true)
+            .build()
+    }
+
+    SubcomposeAsyncImage(
+        model = imageRequest,
+        contentDescription = "详情图片",
+        contentScale = ContentScale.FillWidth,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .clickable(onClick = onClick),
+        loading = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            }
+        },
+        error = { errState ->
+            val reason = errState.result.throwable.message?.take(60)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 110.dp)
+                    .clickable { retryNonce++ }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BrokenImage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "图片加载失败，点击重试",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (!reason.isNullOrBlank()) {
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,9 +72,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.ningyvu.mteam.data.model.TorrentComment
 import com.ningyvu.mteam.ui.components.BadgePill
+import com.ningyvu.mteam.ui.components.BbBlockItem
 import com.ningyvu.mteam.ui.components.BbCodeContent
 import com.ningyvu.mteam.ui.components.ImagePreviewDialog
 import com.ningyvu.mteam.ui.theme.MTeamColors
+import com.ningyvu.mteam.util.BbBlock
+import com.ningyvu.mteam.util.BbCodeParser
 import com.ningyvu.mteam.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -183,6 +187,11 @@ fun TorrentDetailScreen(
         }
 
         if (detail == null) return@Scaffold
+
+        val descriptionBlocks = remember(detail.descr) { BbCodeParser.parse(detail.descr) }
+        val descriptionImages = remember(descriptionBlocks) {
+            descriptionBlocks.filterIsInstance<BbBlock.Image>().map { it.url }
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -403,51 +412,59 @@ fun TorrentDetailScreen(
                 }
             }
 
-            // Description section
-            item(key = "description") {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "种子简介",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        )
+            // Description header
+            item(key = "description_header") {
+                Text(
+                    text = "种子简介",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
 
-                        when {
-                            state.isLoadingDetail && detail.descr.isBlank() -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 20.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                                }
-                            }
-                            state.detailError != null && detail.descr.isBlank() -> {
-                                Text(
-                                    text = state.detailError.orEmpty(),
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            else -> {
-                                BbCodeContent(
-                                    rawText = detail.descr,
-                                    onImageClick = { images, index ->
-                                        previewImages = images
-                                        previewIndex = index
-                                    },
-                                )
-                            }
+            // Lazy description blocks so off-screen images don't saturate connections all at once
+            when {
+                state.isLoadingDetail && detail.descr.isBlank() -> {
+                    item(key = "description_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                         }
+                    }
+                }
+                state.detailError != null && detail.descr.isBlank() -> {
+                    item(key = "description_error") {
+                        Text(
+                            text = state.detailError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                descriptionBlocks.isEmpty() -> {
+                    item(key = "description_empty") {
+                        Text(
+                            text = "暂无简介内容",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                else -> {
+                    itemsIndexed(
+                        items = descriptionBlocks,
+                        key = { index, _ -> "descr_block_$index" },
+                    ) { _, block ->
+                        BbBlockItem(
+                            block = block,
+                            allImages = descriptionImages,
+                            onImageClick = { images, index ->
+                                previewImages = images
+                                previewIndex = index
+                            },
+                        )
                     }
                 }
             }

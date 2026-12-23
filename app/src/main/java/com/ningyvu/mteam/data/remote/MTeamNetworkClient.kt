@@ -98,16 +98,13 @@ class MTeamNetworkClient(
         .build()
 
     val mediaOkHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
-        .addInterceptor { chain ->
-            val ua = configStore.currentConfig().userAgent.ifBlank { AppConfig.DEFAULT_USER_AGENT }
-            val req = chain.request().newBuilder()
-                .header("User-Agent", ua)
-                .build()
-            chain.proceed(req)
-        }
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .addInterceptor(SmartImageHeadersInterceptor { configStore.currentConfig() })
         .build()
 
     val apiService: MTeamApiService = createService(
@@ -142,9 +139,10 @@ class MTeamNetworkClient(
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("coil_image_cache"))
-                    .maxSizeBytes(128L * 1024L * 1024L)
+                    .maxSizeBytes(256L * 1024L * 1024L)
                     .build()
             }
+            .respectCacheHeaders(false)
             .crossfade(true)
             .build()
     }
@@ -220,3 +218,61 @@ data class SavedTorrentFile(
     val uri: Uri,
     val locationLabel: String,
 )
+
+class SmartImageHeadersInterceptor(
+    private val configProvider: () -> AppConfig,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val original = chain.request()
+        val ua = configProvider().userAgent.ifBlank { AppConfig.DEFAULT_USER_AGENT }
+        val url = original.url
+        val host = url.host.lowercase()
+
+        val preferredReferer = resolveReferer(host, url.scheme)
+        val firstRequest = original.newBuilder()
+            .header("User-Agent", ua)
+            .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            .apply {
+                if (original.header("Referer") == null && preferredReferer != null) {
+                    header("Referer", preferredReferer)
+                }
+            }
+            .build()
+
+        val response = chain.proceed(firstRequest)
+        if (response.isSuccessful) return response
+
+        // Retry strategy:
+        // - If 403/401 with Referer, retry once without Referer (strict anti-hotlink hosts)
+        // - If 429/5xx transient error, retry once after a brief backoff
+        return when (response.code) {
+            401, 403 -> {
+                response.close()
+                val retryReq = firstRequest.newBuilder()
+                    .removeHeader("Referer")
+                    .build()
+                chain.proceed(retryReq)
+            }
+            429, 502, 503, 504 -> {
+                response.close()
+                try {
+                    Thread.sleep(500L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                chain.proceed(firstRequest)
+            }
+            else -> response
+        }
+    }
+
+    private fun resolveReferer(host: String, scheme: String): String? {
+        return when {
+            host.contains("doubanio.com") || host.contains("douban.com") -> "https://movie.douban.com/"
+            host.contains("m-team.cc") || host.contains("m-team.io") -> "https://kp.m-team.cc/"
+            host.contains("dmm.co.jp") -> "https://www.dmm.co.jp/"
+            else -> "$scheme://$host/"
+        }
+    }
+}
