@@ -1,10 +1,8 @@
 package com.ningyvu.mteam.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,14 +22,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -180,10 +184,15 @@ private fun HomeScaffold(
     onLoggedOut: () -> Unit,
 ) {
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
-    var barsVisible by rememberSaveable { mutableStateOf(true) }
+    // Continuous 0f (shown) .. 1f (hidden) scroll-linked progress for top & bottom bars
+    val barHideProgress = remember { Animatable(0f) }
+    var bottomBarHeightPx by remember { mutableFloatStateOf(0f) }
     var torrentsScrollTopTrigger by remember { mutableIntStateOf(0) }
     var favoritesScrollTopTrigger by remember { mutableIntStateOf(0) }
     val config by container.configStorage.configFlow.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val bottomBarHeightDp = with(density) { bottomBarHeightPx.toDp() }
 
     val torrentsViewModel: TorrentListViewModel = viewModel(
         key = "tab_torrents",
@@ -230,63 +239,33 @@ private fun HomeScaffold(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            AnimatedVisibility(
-                visible = barsVisible,
-                enter = slideInVertically { it } + expandVertically(),
-                exit = slideOutVertically { it } + shrinkVertically(),
-            ) {
-                NavigationBar {
-                    HomeTab.entries.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = selectedTabIndex == index,
-                            onClick = {
-                                barsVisible = true
-                                if (selectedTabIndex == index) {
-                                    when (tab) {
-                                        HomeTab.TORRENTS -> torrentsScrollTopTrigger++
-                                        HomeTab.FAVORITES -> favoritesScrollTopTrigger++
-                                        else -> Unit
-                                    }
-                                } else {
-                                    if (tab == HomeTab.FAVORITES) {
-                                        favoritesViewModel.refresh()
-                                    }
-                                    selectedTabIndex = index
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                        )
-                    }
-                }
-            }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = bottomBarHeightDp * (1f - barHideProgress.value)),
+            )
         },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding()),
-        ) {
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
             when (HomeTab.entries[selectedTabIndex]) {
                 HomeTab.TORRENTS -> TorrentListScreen(
                     viewModel = torrentsViewModel,
                     showAdultCategory = config.showAdult,
-                    barsVisible = barsVisible,
+                    barHideProgress = barHideProgress,
+                    bottomBarHeightDp = bottomBarHeightDp,
                     scrollToTopTrigger = torrentsScrollTopTrigger,
-                    onBarsVisibilityChange = { barsVisible = it },
                     onTorrentClick = onOpenDetail,
                 )
                 HomeTab.CARDS -> CardsScreen(
                     viewModel = cardsViewModel,
+                    modifier = Modifier.padding(bottom = bottomBarHeightDp),
                 )
                 HomeTab.FAVORITES -> TorrentListScreen(
                     viewModel = favoritesViewModel,
                     showAdultCategory = config.showAdult,
-                    barsVisible = barsVisible,
+                    barHideProgress = barHideProgress,
+                    bottomBarHeightDp = bottomBarHeightDp,
                     scrollToTopTrigger = favoritesScrollTopTrigger,
-                    onBarsVisibilityChange = { barsVisible = it },
                     onTorrentClick = onOpenDetail,
                 )
                 HomeTab.PROFILE -> ProfileScreen(
@@ -297,7 +276,43 @@ private fun HomeScaffold(
                     onCheckUpdate = { updateViewModel.checkForUpdates(manual = true) },
                     onEditApiConfig = onEditApiConfig,
                     onLoggedOut = onLoggedOut,
+                    modifier = Modifier.padding(bottom = bottomBarHeightDp),
                 )
+            }
+
+            // Bottom NavigationBar continuously linked 1:1 with scroll progress
+            NavigationBar(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { bottomBarHeightPx = it.height.toFloat() }
+                    .graphicsLayer {
+                        translationY = bottomBarHeightPx * barHideProgress.value
+                    },
+            ) {
+                HomeTab.entries.forEachIndexed { index, tab ->
+                    NavigationBarItem(
+                        selected = selectedTabIndex == index,
+                        onClick = {
+                            scope.launch {
+                                barHideProgress.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                            }
+                            if (selectedTabIndex == index) {
+                                when (tab) {
+                                    HomeTab.TORRENTS -> torrentsScrollTopTrigger++
+                                    HomeTab.FAVORITES -> favoritesScrollTopTrigger++
+                                    else -> Unit
+                                }
+                            } else {
+                                if (tab == HomeTab.FAVORITES) {
+                                    favoritesViewModel.refresh()
+                                }
+                                selectedTabIndex = index
+                            }
+                        },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                    )
+                }
             }
         }
     }
