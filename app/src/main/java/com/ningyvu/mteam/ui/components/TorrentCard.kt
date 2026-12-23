@@ -54,6 +54,7 @@ import com.ningyvu.mteam.util.Formatters
 @Composable
 fun TorrentCard(
     item: TorrentItem,
+    categoryName: String? = null,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
@@ -161,11 +162,19 @@ fun TorrentCard(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Badges: discount, download status, ratings, tags
+                    // Badges: category, discount, download status, ratings, tags
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (!categoryName.isNullOrBlank()) {
+                            BadgePill(
+                                text = categoryName,
+                                backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+                                textColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+
                         if (item.discount.isHighlighted) {
                             val badgeColor = if (item.discount.isFree) MTeamColors.FreeGreen else MTeamColors.PromoAmber
                             val discountText = if (remaining != null) {

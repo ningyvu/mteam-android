@@ -3,8 +3,9 @@ package com.ningyvu.mteam.ui.screens.torrents
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.ningyvu.mteam.data.model.CategoryGroup
+import com.ningyvu.mteam.data.model.CategoryTree
 import com.ningyvu.mteam.data.model.DiscountFilter
-import com.ningyvu.mteam.data.model.TorrentCategory
 import com.ningyvu.mteam.data.model.TorrentItem
 import com.ningyvu.mteam.data.repository.MTeamRepository
 import kotlinx.coroutines.Job
@@ -16,7 +17,9 @@ import kotlinx.coroutines.launch
 
 data class TorrentListUiState(
     val items: List<TorrentItem> = emptyList(),
-    val category: TorrentCategory = TorrentCategory.NORMAL,
+    val categoryTree: CategoryTree = CategoryTree.defaultFallback(),
+    val selectedGroupId: String = CategoryTree.GROUP_ID_ALL,
+    val selectedSubCategoryId: String? = null,
     val discountFilter: DiscountFilter = DiscountFilter.ALL,
     val keyword: String = "",
     val pageNumber: Int = 1,
@@ -29,6 +32,10 @@ data class TorrentListUiState(
     val snackbarMessage: String? = null,
     val hasLoadedOnce: Boolean = false,
 ) {
+    val selectedGroup: CategoryGroup
+        get() = categoryTree.groups.firstOrNull { it.id == selectedGroupId }
+            ?: categoryTree.groups.first()
+
     val canLoadMore: Boolean
         get() = !isLoading && !isRefreshing && !isLoadingMore && pageNumber < totalPages
 }
@@ -44,7 +51,23 @@ class TorrentListViewModel(
     private var fetchJob: Job? = null
 
     init {
+        loadCategories()
         loadFirstPage()
+    }
+
+    private fun loadCategories() {
+        viewModelScope.launch {
+            repository.fetchCategoryTree().onSuccess { tree ->
+                _uiState.update { current ->
+                    val keepGroup = tree.groups.any { it.id == current.selectedGroupId }
+                    current.copy(
+                        categoryTree = tree,
+                        selectedGroupId = if (keepGroup) current.selectedGroupId else CategoryTree.GROUP_ID_ALL,
+                        selectedSubCategoryId = if (keepGroup) current.selectedSubCategoryId else null,
+                    )
+                }
+            }
+        }
     }
 
     fun onKeywordChange(newKeyword: String) {
@@ -60,10 +83,28 @@ class TorrentListViewModel(
         loadFirstPage()
     }
 
-    fun selectCategory(category: TorrentCategory) {
-        if (_uiState.value.category == category) return
-        _uiState.update { it.copy(category = category) }
+    fun selectCategoryGroup(groupId: String) {
+        val current = _uiState.value
+        if (current.selectedGroupId == groupId && current.selectedSubCategoryId == null) return
+        _uiState.update {
+            it.copy(
+                selectedGroupId = groupId,
+                selectedSubCategoryId = null,
+            )
+        }
         loadFirstPage()
+    }
+
+    fun selectSubCategory(subCategoryId: String?) {
+        if (_uiState.value.selectedSubCategoryId == subCategoryId) return
+        _uiState.update { it.copy(selectedSubCategoryId = subCategoryId) }
+        loadFirstPage()
+    }
+
+    fun ensureAdultVisibility(showAdult: Boolean) {
+        if (!showAdult && _uiState.value.selectedGroup.isAdult) {
+            selectCategoryGroup(CategoryTree.GROUP_ID_ALL)
+        }
     }
 
     fun selectDiscount(discount: DiscountFilter) {
@@ -73,6 +114,7 @@ class TorrentListViewModel(
     }
 
     fun refresh() {
+        loadCategories()
         loadFirstPage(isPullRefresh = true)
     }
 
@@ -80,6 +122,10 @@ class TorrentListViewModel(
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
             val snapshot = _uiState.value
+            val group = snapshot.selectedGroup
+            val mode = snapshot.categoryTree.resolveMode(group, snapshot.selectedSubCategoryId)
+            val categories = snapshot.categoryTree.resolveCategories(group, snapshot.selectedSubCategoryId)
+
             _uiState.update {
                 it.copy(
                     isLoading = !isPullRefresh && it.items.isEmpty(),
@@ -88,7 +134,9 @@ class TorrentListViewModel(
                 )
             }
             val result = repository.searchTorrents(
-                category = snapshot.category,
+                mode = if (onlyFav) "normal" else mode,
+                categories = if (onlyFav) emptyList() else categories,
+                teams = if (onlyFav) emptyList() else group.teams,
                 keyword = snapshot.keyword,
                 discountFilter = snapshot.discountFilter,
                 onlyFav = onlyFav,
@@ -125,10 +173,16 @@ class TorrentListViewModel(
         val state = _uiState.value
         if (!state.canLoadMore) return
         val nextPage = state.pageNumber + 1
+        val group = state.selectedGroup
+        val mode = state.categoryTree.resolveMode(group, state.selectedSubCategoryId)
+        val categories = state.categoryTree.resolveCategories(group, state.selectedSubCategoryId)
+
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMore = true) }
             val result = repository.searchTorrents(
-                category = state.category,
+                mode = if (onlyFav) "normal" else mode,
+                categories = if (onlyFav) emptyList() else categories,
+                teams = if (onlyFav) emptyList() else group.teams,
                 keyword = state.keyword,
                 discountFilter = state.discountFilter,
                 onlyFav = onlyFav,
@@ -160,7 +214,6 @@ class TorrentListViewModel(
 
     fun toggleFavorite(item: TorrentItem) {
         val targetCollected = !item.isCollected
-        // Optimistic update
         _uiState.update { current ->
             val updatedList = if (onlyFav && !targetCollected) {
                 current.items.filterNot { it.id == item.id }
@@ -179,7 +232,6 @@ class TorrentListViewModel(
                     it.copy(snackbarMessage = if (targetCollected) "已加入收藏" else "已取消收藏")
                 }
             }.onFailure { err ->
-                // Rollback on failure
                 _uiState.update { current ->
                     val restored = if (onlyFav && !targetCollected) {
                         listOf(item) + current.items
@@ -194,19 +246,6 @@ class TorrentListViewModel(
                     )
                 }
             }
-        }
-    }
-
-    fun syncCollectionStatus(torrentId: String, collected: Boolean) {
-        _uiState.update { current ->
-            val updated = if (onlyFav && !collected) {
-                current.items.filterNot { it.id == torrentId }
-            } else {
-                current.items.map {
-                    if (it.id == torrentId) it.copy(isCollected = collected) else it
-                }
-            }
-            current.copy(items = updated)
         }
     }
 

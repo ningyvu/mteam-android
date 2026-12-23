@@ -1,5 +1,6 @@
 package com.ningyvu.mteam.ui.screens.torrents
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ningyvu.mteam.data.model.DiscountFilter
-import com.ningyvu.mteam.data.model.TorrentCategory
 import com.ningyvu.mteam.data.model.TorrentItem
 import com.ningyvu.mteam.ui.components.TorrentCard
 
@@ -66,14 +67,16 @@ fun TorrentListScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
 
-    val categories = remember(showAdultCategory) {
-        TorrentCategory.entries.filter { showAdultCategory || !it.isAdult }
+    val visibleGroups = remember(state.categoryTree, showAdultCategory) {
+        state.categoryTree.groups.filter { showAdultCategory || !it.isAdult }
+    }
+    val selectedGroup = state.selectedGroup
+    val visibleSubCategories = remember(selectedGroup, showAdultCategory) {
+        selectedGroup.children.filter { showAdultCategory || !it.isAdult }
     }
 
     LaunchedEffect(showAdultCategory) {
-        if (!showAdultCategory && state.category.isAdult) {
-            viewModel.selectCategory(TorrentCategory.NORMAL)
-        }
+        viewModel.ensureAdultVisibility(showAdultCategory)
     }
 
     LaunchedEffect(state.snackbarMessage) {
@@ -144,18 +147,60 @@ fun TorrentListScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
 
-            // Category chips (only on main Torrents tab)
+            // Level 1 & Level 2 categories (main Torrents tab)
             if (!viewModel.onlyFav) {
+                // Level 1: Primary category groups
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(categories, key = { it.id }) { cat ->
+                    items(visibleGroups, key = { it.id }) { group ->
                         FilterChip(
-                            selected = state.category == cat,
-                            onClick = { viewModel.selectCategory(cat) },
-                            label = { Text(cat.label) },
+                            selected = state.selectedGroupId == group.id,
+                            onClick = { viewModel.selectCategoryGroup(group.id) },
+                            label = { Text(group.name) },
                         )
+                    }
+                }
+
+                // Level 2: Dynamic sub-categories under the selected Level 1 group
+                AnimatedVisibility(visible = visibleSubCategories.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item(key = "sub_all_${selectedGroup.id}") {
+                            FilterChip(
+                                selected = state.selectedSubCategoryId == null,
+                                onClick = { viewModel.selectSubCategory(null) },
+                                label = {
+                                    Text(
+                                        text = "全部${selectedGroup.name}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ),
+                            )
+                        }
+                        items(visibleSubCategories, key = { "sub_${it.id}" }) { sub ->
+                            FilterChip(
+                                selected = state.selectedSubCategoryId == sub.id,
+                                onClick = { viewModel.selectSubCategory(sub.id) },
+                                label = {
+                                    Text(
+                                        text = sub.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -212,6 +257,7 @@ fun TorrentListScreen(
                             items(state.items, key = { it.id }) { item ->
                                 TorrentCard(
                                     item = item,
+                                    categoryName = item.categoryId?.let { state.categoryTree.nameById[it] },
                                     onClick = { onTorrentClick(item) },
                                     onToggleFavorite = { viewModel.toggleFavorite(item) },
                                 )

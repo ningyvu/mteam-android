@@ -35,6 +35,7 @@ data class TorrentSearchRequest(
     val discount: String? = null,
     val onlyFav: Int? = null,
     val teams: List<String>? = null,
+    val categories: List<String>? = null,
 )
 
 @Serializable
@@ -161,6 +162,7 @@ fun JsonObject.parseTorrentItem(
         id = id,
         name = name,
         smallDescr = smallDescr,
+        categoryId = str("category"),
         sizeBytes = this["size"].asLongOrZero(),
         seeders = status["seeders"].asIntOrZero(),
         leechers = status["leechers"].asIntOrZero(),
@@ -201,6 +203,132 @@ fun JsonObject.parseTorrentDetail(fallback: TorrentItem? = null): TorrentDetail 
         imdbRating = item.imdbRating ?: fallback?.imdbRating,
         doubanUrl = str("douban"),
         imdbUrl = str("imdb"),
+    )
+}
+
+fun JsonObject.parseCategoryTree(): CategoryTree {
+    val adultIds = arrayOrEmpty("adult").mapNotNull { it.asStringOrNull() }.toSet()
+    val movieIds = arrayOrEmpty("movie").mapNotNull { it.asStringOrNull() }.toSet()
+    val tvshowIds = arrayOrEmpty("tvshow").mapNotNull { it.asStringOrNull() }.toSet()
+    val musicIds = arrayOrEmpty("music").mapNotNull { it.asStringOrNull() }.toSet()
+
+    val rawNodes = arrayOrEmpty("list").mapNotNull { el ->
+        val obj = el as? JsonObject ?: return@mapNotNull null
+        val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = obj.str("nameChs")?.takeIf { it.isNotBlank() }
+            ?: obj.str("nameCht")?.takeIf { it.isNotBlank() }
+            ?: obj.str("nameEng")?.takeIf { it.isNotBlank() }
+            ?: id
+        val parentId = obj.str("parent")?.takeIf { it.isNotBlank() && it != "0" }
+        val order = obj["order"].asIntOrZero()
+        CategoryNode(
+            id = id,
+            name = name,
+            parentId = parentId,
+            order = order,
+            isAdult = id in adultIds,
+        )
+    }
+
+    if (rawNodes.isEmpty()) return CategoryTree.defaultFallback()
+
+    val nameById = rawNodes.associate { it.id to it.name }
+    val modeById = buildMap<String, String> {
+        rawNodes.forEach { node ->
+            val mode = when {
+                node.id in adultIds -> "adult"
+                node.id in movieIds -> "movie"
+                node.id in tvshowIds -> "tvshow"
+                node.id in musicIds -> "music"
+                else -> "normal"
+            }
+            put(node.id, mode)
+        }
+    }
+
+    val parents = rawNodes.filter { it.parentId == null }.sortedWith(compareBy({ it.order }, { it.id.toIntOrNull() ?: Int.MAX_VALUE }))
+    val childrenByParent = rawNodes
+        .filter { it.parentId != null }
+        .groupBy { it.parentId!! }
+        .mapValues { (_, list) ->
+            list.sortedWith(compareBy({ it.order }, { it.id.toIntOrNull() ?: Int.MAX_VALUE }))
+        }
+
+    val dynamicGroups = mutableListOf<CategoryGroup>()
+    val handledChildIds = mutableSetOf<String>()
+
+    for (parent in parents) {
+        val children = childrenByParent[parent.id].orEmpty().map { child ->
+            // Shorten display label if it starts with parent name + "/" (e.g. "电影/HD" -> "HD")
+            val shortName = if (child.name.startsWith("${parent.name}/") && child.name.length > parent.name.length + 1) {
+                child.name.substring(parent.name.length + 1)
+            } else {
+                child.name
+            }
+            handledChildIds.add(child.id)
+            child.copy(name = shortName)
+        }
+
+        val childIds = children.map { it.id }
+        val isAdultGroup = parent.isAdult || (childIds.isNotEmpty() && childIds.all { it in adultIds })
+        val groupMode = when {
+            isAdultGroup -> "adult"
+            childIds.isNotEmpty() && childIds.all { it in movieIds } -> "movie"
+            childIds.isNotEmpty() && childIds.all { it in tvshowIds } -> "tvshow"
+            childIds.isNotEmpty() && childIds.all { it in musicIds } -> "music"
+            else -> "normal"
+        }
+
+        dynamicGroups.add(
+            CategoryGroup(
+                id = parent.id,
+                name = parent.name,
+                mode = groupMode,
+                isAdult = isAdultGroup,
+                children = children,
+            )
+        )
+    }
+
+    // Include orphan children whose parent ID wasn't in `parents`, if any
+    val orphans = rawNodes.filter { it.parentId != null && it.id !in handledChildIds }
+    if (orphans.isNotEmpty()) {
+        val normalOrphans = orphans.filterNot { it.isAdult }
+        if (normalOrphans.isNotEmpty()) {
+            dynamicGroups.add(
+                CategoryGroup(
+                    id = "_other_normal",
+                    name = "其他分类",
+                    mode = "normal",
+                    isAdult = false,
+                    children = normalOrphans,
+                )
+            )
+        }
+        val adultOrphans = orphans.filter { it.isAdult }
+        if (adultOrphans.isNotEmpty()) {
+            dynamicGroups.add(
+                CategoryGroup(
+                    id = "_other_adult",
+                    name = "成人其他",
+                    mode = "adult",
+                    isAdult = true,
+                    children = adultOrphans,
+                )
+            )
+        }
+    }
+
+    val allGroups = buildList {
+        add(CategoryGroup(id = CategoryTree.GROUP_ID_ALL, name = "全部", mode = "normal"))
+        add(CategoryGroup(id = CategoryTree.GROUP_ID_OFFICIAL, name = "官组", mode = "normal", teams = listOf("44", "9", "43")))
+        addAll(dynamicGroups)
+    }
+
+    return CategoryTree(
+        groups = allGroups,
+        nameById = nameById,
+        modeById = modeById,
     )
 }
 

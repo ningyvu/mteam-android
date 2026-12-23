@@ -1,6 +1,7 @@
 package com.ningyvu.mteam.data.repository
 
 import com.ningyvu.mteam.data.model.AppConfig
+import com.ningyvu.mteam.data.model.CategoryTree
 import com.ningyvu.mteam.data.model.DiscountFilter
 import com.ningyvu.mteam.data.model.FetchCommentsRequest
 import com.ningyvu.mteam.data.model.MTeamApiEnvelope
@@ -19,6 +20,7 @@ import com.ningyvu.mteam.data.model.asLongOrZero
 import com.ningyvu.mteam.data.model.asStringOrNull
 import com.ningyvu.mteam.data.model.arrayOrEmpty
 import com.ningyvu.mteam.data.model.objOrNull
+import com.ningyvu.mteam.data.model.parseCategoryTree
 import com.ningyvu.mteam.data.model.parseMemberProfile
 import com.ningyvu.mteam.data.model.parseTorrentCommentList
 import com.ningyvu.mteam.data.model.parseTorrentDetail
@@ -84,8 +86,24 @@ class MTeamRepository(
         )
     }
 
+    @Volatile
+    private var cachedCategoryTree: CategoryTree? = null
+
+    suspend fun fetchCategoryTree(forceRefresh: Boolean = false): Result<CategoryTree> {
+        if (!forceRefresh) {
+            cachedCategoryTree?.let { return Result.success(it) }
+        }
+        return runApiCall("获取分类列表") {
+            val envelope = apiService.fetchCategoryList()
+            val dataObj = envelope.requireDataObject("获取分类列表")
+            dataObj.parseCategoryTree().also { cachedCategoryTree = it }
+        }
+    }
+
     suspend fun searchTorrents(
-        category: TorrentCategory = TorrentCategory.NORMAL,
+        mode: String = "normal",
+        categories: List<String> = emptyList(),
+        teams: List<String> = emptyList(),
         keyword: String = "",
         discountFilter: DiscountFilter = DiscountFilter.ALL,
         onlyFav: Boolean = false,
@@ -93,14 +111,15 @@ class MTeamRepository(
         pageSize: Int = 30,
     ): Result<TorrentSearchResult> = runApiCall("搜索种子") {
         val request = TorrentSearchRequest(
-            mode = category.mode,
+            mode = mode,
             visible = 1,
             pageNumber = pageNumber,
             pageSize = pageSize,
             keyword = keyword.trim().takeIf { it.isNotEmpty() },
             discount = discountFilter.apiValue,
             onlyFav = if (onlyFav) 1 else null,
-            teams = category.teams.takeIf { it.isNotEmpty() },
+            teams = teams.takeIf { it.isNotEmpty() },
+            categories = categories.takeIf { it.isNotEmpty() },
         )
         val envelope = apiService.searchTorrents(request)
         val searchObj = envelope.requireDataObject("搜索种子")

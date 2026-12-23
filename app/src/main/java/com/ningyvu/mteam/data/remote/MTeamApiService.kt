@@ -21,6 +21,9 @@ interface MTeamApiService {
     @POST("api/tracker/myPeerStatistics")
     suspend fun fetchMyPeerStatistics(): MTeamApiEnvelope
 
+    @POST("api/torrent/categoryList")
+    suspend fun fetchCategoryList(): MTeamApiEnvelope
+
     @POST("api/torrent/search")
     suspend fun searchTorrents(@Body request: TorrentSearchRequest): MTeamApiEnvelope
 

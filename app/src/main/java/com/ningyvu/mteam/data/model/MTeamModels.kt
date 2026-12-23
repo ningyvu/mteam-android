@@ -87,11 +87,74 @@ enum class TorrentCategory(
     val teams: List<String> = emptyList(),
     val isAdult: Boolean = false,
 ) {
-    NORMAL("normal", "综合", "normal"),
+    NORMAL("normal", "全部", "normal"),
     MOVIE("movie", "电影", "movie"),
     TVSHOW("tvshow", "电视", "tvshow"),
     OFFICIAL("official", "官组", "normal", teams = listOf("44", "9", "43")),
     ADULT("adult", "成人", "adult", isAdult = true),
+}
+
+data class CategoryNode(
+    val id: String,
+    val name: String,
+    val parentId: String? = null,
+    val order: Int = 0,
+    val isAdult: Boolean = false,
+)
+
+data class CategoryGroup(
+    val id: String,
+    val name: String,
+    val mode: String,
+    val teams: List<String> = emptyList(),
+    val isAdult: Boolean = false,
+    val children: List<CategoryNode> = emptyList(),
+)
+
+data class CategoryTree(
+    val groups: List<CategoryGroup> = emptyList(),
+    val nameById: Map<String, String> = emptyMap(),
+    val modeById: Map<String, String> = emptyMap(),
+) {
+    fun resolveMode(group: CategoryGroup, subCategoryId: String?): String {
+        if (!subCategoryId.isNullOrBlank()) {
+            modeById[subCategoryId]?.let { return it }
+        }
+        return group.mode
+    }
+
+    fun resolveCategories(group: CategoryGroup, subCategoryId: String?): List<String> {
+        if (!subCategoryId.isNullOrBlank()) {
+            return listOf(subCategoryId)
+        }
+        // Top-level shortcut modes (all / official) don't need explicit category IDs
+        if (group.id == GROUP_ID_ALL || group.id == GROUP_ID_OFFICIAL) {
+            return emptyList()
+        }
+        return if (group.children.isNotEmpty()) {
+            group.children.map { it.id }
+        } else if (group.id.toIntOrNull() != null) {
+            listOf(group.id)
+        } else {
+            emptyList()
+        }
+    }
+
+    companion object {
+        const val GROUP_ID_ALL = "_all"
+        const val GROUP_ID_OFFICIAL = "_official"
+
+        fun defaultFallback(): CategoryTree = CategoryTree(
+            groups = listOf(
+                CategoryGroup(id = GROUP_ID_ALL, name = "全部", mode = "normal"),
+                CategoryGroup(id = GROUP_ID_OFFICIAL, name = "官组", mode = "normal", teams = listOf("44", "9", "43")),
+                CategoryGroup(id = "movie", name = "电影", mode = "movie"),
+                CategoryGroup(id = "tvshow", name = "电视", mode = "tvshow"),
+                CategoryGroup(id = "music", name = "音乐", mode = "music"),
+                CategoryGroup(id = "adult", name = "成人", mode = "adult", isAdult = true),
+            ),
+        )
+    }
 }
 
 enum class DownloadStatus {
@@ -172,6 +235,7 @@ data class TorrentItem(
     val id: String,
     val name: String,
     val smallDescr: String,
+    val categoryId: String? = null,
     val sizeBytes: Long,
     val seeders: Int,
     val leechers: Int,

@@ -70,6 +70,25 @@ class MTeamRepositoryTest {
                         }
                         """.trimIndent()
                     )
+                    "/api/torrent/categoryList" -> MockResponse().setBody(
+                        """
+                        {
+                          "code": "0",
+                          "message": "SUCCESS",
+                          "data": {
+                            "list": [
+                              { "id": "100", "order": "1", "nameChs": "电影", "parent": null },
+                              { "id": "401", "order": "1", "nameChs": "电影/SD", "parent": "100" },
+                              { "id": "419", "order": "2", "nameChs": "电影/HD", "parent": "100" },
+                              { "id": "115", "order": "99", "nameChs": "AV(有码)", "parent": null },
+                              { "id": "410", "order": "1", "nameChs": "AV(有码)/HD", "parent": "115" }
+                            ],
+                            "movie": ["401", "419"],
+                            "adult": ["410"]
+                          }
+                        }
+                        """.trimIndent()
+                    )
                     "/api/torrent/search" -> MockResponse().setBody(
                         """
                         {
@@ -216,9 +235,27 @@ class MTeamRepositoryTest {
     }
 
     @Test
+    fun fetchCategoryTree_parsesTwoLevelParentChildAndAdultFlags() = runTest {
+        val tree = repository.fetchCategoryTree().getOrThrow()
+        val movieGroup = tree.groups.first { it.id == "100" }
+        assertEquals("电影", movieGroup.name)
+        assertEquals("movie", movieGroup.mode)
+        assertEquals(2, movieGroup.children.size)
+        assertEquals("SD", movieGroup.children[0].name)
+        assertEquals("HD", movieGroup.children[1].name)
+        assertEquals("电影/HD", tree.nameById["419"])
+
+        val adultGroup = tree.groups.first { it.id == "115" }
+        assertTrue(adultGroup.isAdult)
+        assertEquals("adult", tree.resolveMode(adultGroup, "410"))
+        assertEquals(listOf("410"), tree.resolveCategories(adultGroup, "410"))
+    }
+
+    @Test
     fun searchTorrents_parsesDiscountsTagsAndDownloadHistory() = runTest {
         val result = repository.searchTorrents(
-            category = TorrentCategory.MOVIE,
+            mode = "movie",
+            categories = listOf("419"),
             keyword = "Interstellar",
             discountFilter = DiscountFilter.FREE,
         )
