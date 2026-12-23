@@ -8,7 +8,6 @@ import com.ningyvu.mteam.data.model.MTeamApiEnvelope
 import com.ningyvu.mteam.data.model.MTeamApiException
 import com.ningyvu.mteam.data.model.MemberProfile
 import com.ningyvu.mteam.data.model.QueryHistoryRequest
-import com.ningyvu.mteam.data.model.TorrentCategory
 import com.ningyvu.mteam.data.model.TorrentCommentList
 import com.ningyvu.mteam.data.model.TorrentDetail
 import com.ningyvu.mteam.data.model.TorrentItem

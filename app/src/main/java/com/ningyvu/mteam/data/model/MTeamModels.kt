@@ -81,16 +81,17 @@ enum class DiscountFilter(val label: String, val apiValue: String?) {
     PERCENT_30("30%", "PERCENT_30"),
 }
 
-enum class TorrentCategory(
+enum class TopSection(
     val id: String,
     val label: String,
     val mode: String,
     val teams: List<String> = emptyList(),
     val isAdult: Boolean = false,
 ) {
-    NORMAL("normal", "全部", "normal"),
+    NORMAL("normal", "综合", "normal"),
     MOVIE("movie", "电影", "movie"),
-    TVSHOW("tvshow", "电视", "tvshow"),
+    TVSHOW("tvshow", "影剧", "tvshow"),
+    MUSIC("music", "音乐", "music"),
     OFFICIAL("official", "官组", "normal", teams = listOf("44", "9", "43")),
     ADULT("adult", "成人", "adult", isAdult = true),
 }
@@ -107,55 +108,107 @@ data class CategoryGroup(
     val id: String,
     val name: String,
     val mode: String,
-    val teams: List<String> = emptyList(),
     val isAdult: Boolean = false,
     val children: List<CategoryNode> = emptyList(),
 )
 
+data class ResolvedCategoryQuery(
+    val mode: String,
+    val categories: List<String>,
+    val teams: List<String>,
+)
+
 data class CategoryTree(
-    val groups: List<CategoryGroup> = emptyList(),
+    val normalParents: List<CategoryGroup> = emptyList(),
+    val adultParents: List<CategoryGroup> = emptyList(),
+    val movieChildren: List<CategoryNode> = emptyList(),
+    val tvshowChildren: List<CategoryNode> = emptyList(),
+    val musicChildren: List<CategoryNode> = emptyList(),
     val nameById: Map<String, String> = emptyMap(),
     val modeById: Map<String, String> = emptyMap(),
 ) {
-    fun resolveMode(group: CategoryGroup, subCategoryId: String?): String {
-        if (!subCategoryId.isNullOrBlank()) {
-            modeById[subCategoryId]?.let { return it }
-        }
-        return group.mode
+    /** Level-1 parent groups shown under NORMAL or ADULT top section. */
+    fun level1GroupsFor(section: TopSection): List<CategoryGroup> = when (section) {
+        TopSection.NORMAL -> normalParents
+        TopSection.ADULT -> adultParents
+        else -> emptyList()
     }
 
-    fun resolveCategories(group: CategoryGroup, subCategoryId: String?): List<String> {
-        if (!subCategoryId.isNullOrBlank()) {
-            return listOf(subCategoryId)
-        }
-        // Top-level shortcut modes (all / official / all-adult) don't need explicit category IDs
-        if (group.id == GROUP_ID_ALL || group.id == GROUP_ID_OFFICIAL || group.id == GROUP_ID_ADULT_ALL) {
-            return emptyList()
-        }
-        return if (group.children.isNotEmpty()) {
-            group.children.map { it.id }
-        } else if (group.id.toIntOrNull() != null) {
-            listOf(group.id)
-        } else {
-            emptyList()
+    /** Direct child categories shown under MOVIE / TVSHOW / MUSIC top section. */
+    fun directChildrenFor(section: TopSection): List<CategoryNode> = when (section) {
+        TopSection.MOVIE -> movieChildren
+        TopSection.TVSHOW -> tvshowChildren
+        TopSection.MUSIC -> musicChildren
+        else -> emptyList()
+    }
+
+    /** Level-2 child categories under a selected Level-1 parent group. */
+    fun level2ChildrenFor(section: TopSection, level1GroupId: String?): List<CategoryNode> {
+        if (level1GroupId.isNullOrBlank()) return emptyList()
+        return level1GroupsFor(section).firstOrNull { it.id == level1GroupId }?.children.orEmpty()
+    }
+
+    fun resolveQuery(
+        section: TopSection,
+        level1GroupId: String?,
+        level2SubId: String?,
+    ): ResolvedCategoryQuery {
+        return when (section) {
+            TopSection.OFFICIAL -> ResolvedCategoryQuery(
+                mode = "normal",
+                categories = emptyList(),
+                teams = section.teams,
+            )
+            TopSection.MOVIE, TopSection.TVSHOW, TopSection.MUSIC -> ResolvedCategoryQuery(
+                mode = section.mode,
+                categories = if (!level2SubId.isNullOrBlank()) listOf(level2SubId) else emptyList(),
+                teams = emptyList(),
+            )
+            TopSection.NORMAL -> {
+                if (!level2SubId.isNullOrBlank()) {
+                    ResolvedCategoryQuery(
+                        mode = modeById[level2SubId] ?: "normal",
+                        categories = listOf(level2SubId),
+                        teams = emptyList(),
+                    )
+                } else if (!level1GroupId.isNullOrBlank()) {
+                    val parent = normalParents.firstOrNull { it.id == level1GroupId }
+                    val cats = parent?.children?.map { it.id }?.takeIf { it.isNotEmpty() }
+                        ?: listOfNotNull(level1GroupId.takeIf { it.toIntOrNull() != null })
+                    ResolvedCategoryQuery(
+                        mode = parent?.mode ?: "normal",
+                        categories = cats,
+                        teams = emptyList(),
+                    )
+                } else {
+                    ResolvedCategoryQuery(mode = "normal", categories = emptyList(), teams = emptyList())
+                }
+            }
+            TopSection.ADULT -> {
+                if (!level2SubId.isNullOrBlank()) {
+                    ResolvedCategoryQuery(
+                        mode = "adult",
+                        categories = listOf(level2SubId),
+                        teams = emptyList(),
+                    )
+                } else if (!level1GroupId.isNullOrBlank()) {
+                    val parent = adultParents.firstOrNull { it.id == level1GroupId }
+                    val cats = parent?.children?.map { it.id }?.takeIf { it.isNotEmpty() }
+                        ?: listOfNotNull(level1GroupId.takeIf { it.toIntOrNull() != null })
+                    ResolvedCategoryQuery(
+                        mode = "adult",
+                        categories = cats,
+                        teams = emptyList(),
+                    )
+                } else {
+                    ResolvedCategoryQuery(mode = "adult", categories = emptyList(), teams = emptyList())
+                }
+            }
         }
     }
 
     companion object {
-        const val GROUP_ID_ALL = "_all"
-        const val GROUP_ID_OFFICIAL = "_official"
-        const val GROUP_ID_ADULT_ALL = "_adult_all"
-
-        fun defaultFallback(): CategoryTree = CategoryTree(
-            groups = listOf(
-                CategoryGroup(id = GROUP_ID_ALL, name = "全部", mode = "normal"),
-                CategoryGroup(id = GROUP_ID_OFFICIAL, name = "官组", mode = "normal", teams = listOf("44", "9", "43")),
-                CategoryGroup(id = "movie", name = "电影", mode = "movie"),
-                CategoryGroup(id = "tvshow", name = "电视", mode = "tvshow"),
-                CategoryGroup(id = "music", name = "音乐", mode = "music"),
-                CategoryGroup(id = "adult", name = "成人", mode = "adult", isAdult = true),
-            ),
-        )
+        fun defaultFallback(): CategoryTree = CategoryTree()
     }
 }
 

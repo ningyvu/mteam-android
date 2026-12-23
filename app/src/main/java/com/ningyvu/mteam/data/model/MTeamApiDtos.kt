@@ -322,48 +322,27 @@ fun JsonObject.parseCategoryTree(): CategoryTree {
     val normalGroups = dynamicGroups.filterNot { it.isAdult }
     val adultGroups = dynamicGroups.filter { it.isAdult }
 
-    // Ensure standard top-level mode entries (电影/影剧/音乐) exist even if list didn't include explicit parent nodes
-    val coveredNormalModes = normalGroups.map { it.mode }.toSet()
-    val extraModeGroups = buildList {
-        if ("movie" !in coveredNormalModes && movieIds.isNotEmpty()) {
-            val movieChildren = rawNodes.filter { it.id in movieIds }
-            add(CategoryGroup(id = "_mode_movie", name = "电影", mode = "movie", children = movieChildren))
-        }
-        if ("tvshow" !in coveredNormalModes && tvshowIds.isNotEmpty()) {
-            val tvChildren = rawNodes.filter { it.id in tvshowIds }
-            add(CategoryGroup(id = "_mode_tvshow", name = "影剧", mode = "tvshow", children = tvChildren))
-        }
-        if ("music" !in coveredNormalModes && musicIds.isNotEmpty()) {
-            val musicChildren = rawNodes.filter { it.id in musicIds }
-            add(CategoryGroup(id = "_mode_music", name = "音乐", mode = "music", children = musicChildren))
-        }
-    }
-
-    val allAdultLeafNodes = rawNodes
-        .filter { it.id in adultIds }
-        .sortedWith(compareBy({ it.order }, { it.id.toIntOrNull() ?: Int.MAX_VALUE }))
-
-    val allGroups = buildList {
-        add(CategoryGroup(id = CategoryTree.GROUP_ID_ALL, name = "综合", mode = "normal"))
-        add(CategoryGroup(id = CategoryTree.GROUP_ID_OFFICIAL, name = "官组", mode = "normal", teams = listOf("44", "9", "43")))
-        addAll(extraModeGroups)
-        addAll(normalGroups)
-        if (adultIds.isNotEmpty() || adultGroups.isNotEmpty()) {
-            add(
-                CategoryGroup(
-                    id = CategoryTree.GROUP_ID_ADULT_ALL,
-                    name = "成人",
-                    mode = "adult",
-                    isAdult = true,
-                    children = allAdultLeafNodes,
-                )
-            )
-            addAll(adultGroups)
-        }
+    fun nodesForIds(ids: Set<String>): List<CategoryNode> {
+        return rawNodes
+            .filter { it.id in ids }
+            .sortedWith(compareBy({ it.order }, { it.id.toIntOrNull() ?: Int.MAX_VALUE }))
+            .map { node ->
+                val parentName = node.parentId?.let { nameById[it] }
+                val shortName = if (parentName != null && node.name.startsWith("$parentName/") && node.name.length > parentName.length + 1) {
+                    node.name.substring(parentName.length + 1)
+                } else {
+                    node.name
+                }
+                node.copy(name = shortName)
+            }
     }
 
     return CategoryTree(
-        groups = allGroups,
+        normalParents = normalGroups,
+        adultParents = adultGroups,
+        movieChildren = nodesForIds(movieIds),
+        tvshowChildren = nodesForIds(tvshowIds),
+        musicChildren = nodesForIds(musicIds),
         nameById = nameById,
         modeById = modeById,
     )

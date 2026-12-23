@@ -4,7 +4,7 @@ import com.ningyvu.mteam.data.model.AppConfig
 import com.ningyvu.mteam.data.model.DiscountFilter
 import com.ningyvu.mteam.data.model.DiscountType
 import com.ningyvu.mteam.data.model.DownloadStatus
-import com.ningyvu.mteam.data.model.TorrentCategory
+import com.ningyvu.mteam.data.model.TopSection
 import com.ningyvu.mteam.data.model.TorrentTag
 import com.ningyvu.mteam.data.remote.MTeamHeaderAndHostInterceptor
 import com.ningyvu.mteam.data.remote.MTeamNetworkClient
@@ -237,7 +237,7 @@ class MTeamRepositoryTest {
     @Test
     fun fetchCategoryTree_parsesTwoLevelParentChildAndAdultFlags() = runTest {
         val tree = repository.fetchCategoryTree().getOrThrow()
-        val movieGroup = tree.groups.first { it.id == "100" }
+        val movieGroup = tree.normalParents.first { it.id == "100" }
         assertEquals("电影", movieGroup.name)
         assertEquals("movie", movieGroup.mode)
         assertEquals(2, movieGroup.children.size)
@@ -245,10 +245,16 @@ class MTeamRepositoryTest {
         assertEquals("HD", movieGroup.children[1].name)
         assertEquals("电影/HD", tree.nameById["419"])
 
-        val adultGroup = tree.groups.first { it.id == "115" }
+        val adultGroup = tree.adultParents.first { it.id == "115" }
         assertTrue(adultGroup.isAdult)
-        assertEquals("adult", tree.resolveMode(adultGroup, "410"))
-        assertEquals(listOf("410"), tree.resolveCategories(adultGroup, "410"))
+
+        val adultAllQuery = tree.resolveQuery(TopSection.ADULT, null, null)
+        assertEquals("adult", adultAllQuery.mode)
+        assertTrue(adultAllQuery.categories.isEmpty())
+
+        val adultSubQuery = tree.resolveQuery(TopSection.ADULT, "115", "410")
+        assertEquals("adult", adultSubQuery.mode)
+        assertEquals(listOf("410"), adultSubQuery.categories)
     }
 
     @Test

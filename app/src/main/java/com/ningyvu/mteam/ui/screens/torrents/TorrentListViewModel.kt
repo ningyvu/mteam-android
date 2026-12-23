@@ -3,9 +3,9 @@ package com.ningyvu.mteam.ui.screens.torrents
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.ningyvu.mteam.data.model.CategoryGroup
 import com.ningyvu.mteam.data.model.CategoryTree
 import com.ningyvu.mteam.data.model.DiscountFilter
+import com.ningyvu.mteam.data.model.TopSection
 import com.ningyvu.mteam.data.model.TorrentItem
 import com.ningyvu.mteam.data.repository.MTeamRepository
 import kotlinx.coroutines.Job
@@ -18,8 +18,9 @@ import kotlinx.coroutines.launch
 data class TorrentListUiState(
     val items: List<TorrentItem> = emptyList(),
     val categoryTree: CategoryTree = CategoryTree.defaultFallback(),
-    val selectedGroupId: String = CategoryTree.GROUP_ID_ALL,
-    val selectedSubCategoryId: String? = null,
+    val selectedSection: TopSection = TopSection.NORMAL,
+    val selectedLevel1Id: String? = null,
+    val selectedLevel2Id: String? = null,
     val discountFilter: DiscountFilter = DiscountFilter.ALL,
     val keyword: String = "",
     val pageNumber: Int = 1,
@@ -32,10 +33,6 @@ data class TorrentListUiState(
     val snackbarMessage: String? = null,
     val hasLoadedOnce: Boolean = false,
 ) {
-    val selectedGroup: CategoryGroup
-        get() = categoryTree.groups.firstOrNull { it.id == selectedGroupId }
-            ?: categoryTree.groups.first()
-
     val canLoadMore: Boolean
         get() = !isLoading && !isRefreshing && !isLoadingMore && pageNumber < totalPages
 }
@@ -59,12 +56,7 @@ class TorrentListViewModel(
         viewModelScope.launch {
             repository.fetchCategoryTree().onSuccess { tree ->
                 _uiState.update { current ->
-                    val keepGroup = tree.groups.any { it.id == current.selectedGroupId }
-                    current.copy(
-                        categoryTree = tree,
-                        selectedGroupId = if (keepGroup) current.selectedGroupId else CategoryTree.GROUP_ID_ALL,
-                        selectedSubCategoryId = if (keepGroup) current.selectedSubCategoryId else null,
-                    )
+                    current.copy(categoryTree = tree)
                 }
             }
         }
@@ -83,27 +75,40 @@ class TorrentListViewModel(
         loadFirstPage()
     }
 
-    fun selectCategoryGroup(groupId: String) {
-        val current = _uiState.value
-        if (current.selectedGroupId == groupId && current.selectedSubCategoryId == null) return
+    fun selectTopSection(section: TopSection) {
+        val cur = _uiState.value
+        if (cur.selectedSection == section && cur.selectedLevel1Id == null && cur.selectedLevel2Id == null) return
         _uiState.update {
             it.copy(
-                selectedGroupId = groupId,
-                selectedSubCategoryId = null,
+                selectedSection = section,
+                selectedLevel1Id = null,
+                selectedLevel2Id = null,
             )
         }
         loadFirstPage()
     }
 
-    fun selectSubCategory(subCategoryId: String?) {
-        if (_uiState.value.selectedSubCategoryId == subCategoryId) return
-        _uiState.update { it.copy(selectedSubCategoryId = subCategoryId) }
+    fun selectLevel1Group(groupId: String?) {
+        val cur = _uiState.value
+        if (cur.selectedLevel1Id == groupId && cur.selectedLevel2Id == null) return
+        _uiState.update {
+            it.copy(
+                selectedLevel1Id = groupId,
+                selectedLevel2Id = null,
+            )
+        }
+        loadFirstPage()
+    }
+
+    fun selectLevel2Sub(subId: String?) {
+        if (_uiState.value.selectedLevel2Id == subId) return
+        _uiState.update { it.copy(selectedLevel2Id = subId) }
         loadFirstPage()
     }
 
     fun ensureAdultVisibility(showAdult: Boolean) {
-        if (!showAdult && _uiState.value.selectedGroup.isAdult) {
-            selectCategoryGroup(CategoryTree.GROUP_ID_ALL)
+        if (!showAdult && _uiState.value.selectedSection.isAdult) {
+            selectTopSection(TopSection.NORMAL)
         }
     }
 
@@ -122,9 +127,11 @@ class TorrentListViewModel(
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
             val snapshot = _uiState.value
-            val group = snapshot.selectedGroup
-            val mode = snapshot.categoryTree.resolveMode(group, snapshot.selectedSubCategoryId)
-            val categories = snapshot.categoryTree.resolveCategories(group, snapshot.selectedSubCategoryId)
+            val query = snapshot.categoryTree.resolveQuery(
+                section = snapshot.selectedSection,
+                level1GroupId = snapshot.selectedLevel1Id,
+                level2SubId = snapshot.selectedLevel2Id,
+            )
 
             _uiState.update {
                 it.copy(
@@ -134,9 +141,9 @@ class TorrentListViewModel(
                 )
             }
             val result = repository.searchTorrents(
-                mode = if (onlyFav) "normal" else mode,
-                categories = if (onlyFav) emptyList() else categories,
-                teams = if (onlyFav) emptyList() else group.teams,
+                mode = if (onlyFav) "normal" else query.mode,
+                categories = if (onlyFav) emptyList() else query.categories,
+                teams = if (onlyFav) emptyList() else query.teams,
                 keyword = snapshot.keyword,
                 discountFilter = snapshot.discountFilter,
                 onlyFav = onlyFav,
@@ -173,16 +180,18 @@ class TorrentListViewModel(
         val state = _uiState.value
         if (!state.canLoadMore) return
         val nextPage = state.pageNumber + 1
-        val group = state.selectedGroup
-        val mode = state.categoryTree.resolveMode(group, state.selectedSubCategoryId)
-        val categories = state.categoryTree.resolveCategories(group, state.selectedSubCategoryId)
+        val query = state.categoryTree.resolveQuery(
+            section = state.selectedSection,
+            level1GroupId = state.selectedLevel1Id,
+            level2SubId = state.selectedLevel2Id,
+        )
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMore = true) }
             val result = repository.searchTorrents(
-                mode = if (onlyFav) "normal" else mode,
-                categories = if (onlyFav) emptyList() else categories,
-                teams = if (onlyFav) emptyList() else group.teams,
+                mode = if (onlyFav) "normal" else query.mode,
+                categories = if (onlyFav) emptyList() else query.categories,
+                teams = if (onlyFav) emptyList() else query.teams,
                 keyword = state.keyword,
                 discountFilter = state.discountFilter,
                 onlyFav = onlyFav,
