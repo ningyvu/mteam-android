@@ -1,0 +1,228 @@
+package com.ningyvu.mteam.ui.screens.torrents
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.ningyvu.mteam.data.model.DiscountFilter
+import com.ningyvu.mteam.data.model.TorrentCategory
+import com.ningyvu.mteam.data.model.TorrentItem
+import com.ningyvu.mteam.data.repository.MTeamRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class TorrentListUiState(
+    val items: List<TorrentItem> = emptyList(),
+    val category: TorrentCategory = TorrentCategory.NORMAL,
+    val discountFilter: DiscountFilter = DiscountFilter.ALL,
+    val keyword: String = "",
+    val pageNumber: Int = 1,
+    val totalPages: Int = 1,
+    val total: Int = 0,
+    val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val error: String? = null,
+    val snackbarMessage: String? = null,
+    val hasLoadedOnce: Boolean = false,
+) {
+    val canLoadMore: Boolean
+        get() = !isLoading && !isRefreshing && !isLoadingMore && pageNumber < totalPages
+}
+
+class TorrentListViewModel(
+    private val repository: MTeamRepository,
+    val onlyFav: Boolean,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(TorrentListUiState())
+    val uiState: StateFlow<TorrentListUiState> = _uiState.asStateFlow()
+
+    private var fetchJob: Job? = null
+
+    init {
+        loadFirstPage()
+    }
+
+    fun onKeywordChange(newKeyword: String) {
+        _uiState.update { it.copy(keyword = newKeyword) }
+    }
+
+    fun submitSearch() {
+        loadFirstPage()
+    }
+
+    fun clearSearch() {
+        _uiState.update { it.copy(keyword = "") }
+        loadFirstPage()
+    }
+
+    fun selectCategory(category: TorrentCategory) {
+        if (_uiState.value.category == category) return
+        _uiState.update { it.copy(category = category) }
+        loadFirstPage()
+    }
+
+    fun selectDiscount(discount: DiscountFilter) {
+        if (_uiState.value.discountFilter == discount) return
+        _uiState.update { it.copy(discountFilter = discount) }
+        loadFirstPage()
+    }
+
+    fun refresh() {
+        loadFirstPage(isPullRefresh = true)
+    }
+
+    fun loadFirstPage(isPullRefresh: Boolean = false) {
+        fetchJob?.cancel()
+        fetchJob = viewModelScope.launch {
+            val snapshot = _uiState.value
+            _uiState.update {
+                it.copy(
+                    isLoading = !isPullRefresh && it.items.isEmpty(),
+                    isRefreshing = isPullRefresh,
+                    error = null,
+                )
+            }
+            val result = repository.searchTorrents(
+                category = snapshot.category,
+                keyword = snapshot.keyword,
+                discountFilter = snapshot.discountFilter,
+                onlyFav = onlyFav,
+                pageNumber = 1,
+                pageSize = PAGE_SIZE,
+            )
+            result.onSuccess { page ->
+                _uiState.update {
+                    it.copy(
+                        items = page.items,
+                        pageNumber = page.pageNumber,
+                        totalPages = page.totalPages.coerceAtLeast(1),
+                        total = page.total,
+                        isLoading = false,
+                        isRefreshing = false,
+                        error = null,
+                        hasLoadedOnce = true,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        error = err.message ?: "加载失败",
+                        hasLoadedOnce = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadNextPage() {
+        val state = _uiState.value
+        if (!state.canLoadMore) return
+        val nextPage = state.pageNumber + 1
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMore = true) }
+            val result = repository.searchTorrents(
+                category = state.category,
+                keyword = state.keyword,
+                discountFilter = state.discountFilter,
+                onlyFav = onlyFav,
+                pageNumber = nextPage,
+                pageSize = PAGE_SIZE,
+            )
+            result.onSuccess { page ->
+                _uiState.update { current ->
+                    val existingIds = current.items.mapTo(HashSet()) { it.id }
+                    val merged = current.items + page.items.filterNot { it.id in existingIds }
+                    current.copy(
+                        items = merged,
+                        pageNumber = page.pageNumber,
+                        totalPages = page.totalPages.coerceAtLeast(1),
+                        total = page.total,
+                        isLoadingMore = false,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingMore = false,
+                        snackbarMessage = err.message ?: "加载更多失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleFavorite(item: TorrentItem) {
+        val targetCollected = !item.isCollected
+        // Optimistic update
+        _uiState.update { current ->
+            val updatedList = if (onlyFav && !targetCollected) {
+                current.items.filterNot { it.id == item.id }
+            } else {
+                current.items.map {
+                    if (it.id == item.id) it.copy(isCollected = targetCollected) else it
+                }
+            }
+            current.copy(items = updatedList)
+        }
+
+        viewModelScope.launch {
+            val result = repository.toggleCollection(item.id, targetCollected)
+            result.onSuccess {
+                _uiState.update {
+                    it.copy(snackbarMessage = if (targetCollected) "已加入收藏" else "已取消收藏")
+                }
+            }.onFailure { err ->
+                // Rollback on failure
+                _uiState.update { current ->
+                    val restored = if (onlyFav && !targetCollected) {
+                        listOf(item) + current.items
+                    } else {
+                        current.items.map {
+                            if (it.id == item.id) it.copy(isCollected = item.isCollected) else it
+                        }
+                    }
+                    current.copy(
+                        items = restored,
+                        snackbarMessage = err.message ?: "收藏操作失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun syncCollectionStatus(torrentId: String, collected: Boolean) {
+        _uiState.update { current ->
+            val updated = if (onlyFav && !collected) {
+                current.items.filterNot { it.id == torrentId }
+            } else {
+                current.items.map {
+                    if (it.id == torrentId) it.copy(isCollected = collected) else it
+                }
+            }
+            current.copy(items = updated)
+        }
+    }
+
+    fun consumeSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    companion object {
+        private const val PAGE_SIZE = 30
+
+        fun factory(repository: MTeamRepository, onlyFav: Boolean): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return TorrentListViewModel(repository, onlyFav) as T
+                }
+            }
+    }
+}

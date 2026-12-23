@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized "M" geometric emblem -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M26,74 L26,34 L36,34 L54,57 L72,34 L82,34 L82,74 L73,74 L73,47 L56,68 L52,68 L35,47 L35,74 Z" />
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M54,24 L60,30 L54,36 L48,30 Z" />
+</vector>

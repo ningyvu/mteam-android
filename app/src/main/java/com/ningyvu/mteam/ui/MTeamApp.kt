@@ -1,0 +1,211 @@
+package com.ningyvu.mteam.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.ningyvu.mteam.AppContainer
+import com.ningyvu.mteam.data.model.TorrentItem
+import com.ningyvu.mteam.ui.screens.detail.TorrentDetailScreen
+import com.ningyvu.mteam.ui.screens.detail.TorrentDetailViewModel
+import com.ningyvu.mteam.ui.screens.profile.ProfileScreen
+import com.ningyvu.mteam.ui.screens.profile.ProfileViewModel
+import com.ningyvu.mteam.ui.screens.setup.SetupScreen
+import com.ningyvu.mteam.ui.screens.torrents.TorrentListScreen
+import com.ningyvu.mteam.ui.screens.torrents.TorrentListViewModel
+
+private object Routes {
+    const val SETUP = "setup"
+    const val HOME = "home"
+    const val SETTINGS_API = "settings_api"
+    const val DETAIL = "detail/{torrentId}"
+
+    fun detail(torrentId: String) = "detail/$torrentId"
+}
+
+private enum class HomeTab(val label: String, val icon: ImageVector) {
+    TORRENTS("资源", Icons.Default.Explore),
+    FAVORITES("收藏", Icons.Default.Bookmark),
+    PROFILE("我的", Icons.Default.Person),
+}
+
+@Composable
+fun MTeamApp(container: AppContainer) {
+    val navController = rememberNavController()
+    val startDestination = remember {
+        if (container.configStorage.currentConfig().isConfigured) Routes.HOME else Routes.SETUP
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = startDestination,
+    ) {
+        composable(Routes.SETUP) {
+            SetupScreen(
+                configStore = container.configStorage,
+                repository = container.repository,
+                isEditMode = false,
+                onBack = null,
+                onSaved = {
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.SETUP) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(Routes.HOME) {
+            HomeScaffold(
+                container = container,
+                onOpenDetail = { item ->
+                    container.torrentPreviewCache[item.id] = item
+                    navController.navigate(Routes.detail(item.id))
+                },
+                onEditApiConfig = {
+                    navController.navigate(Routes.SETTINGS_API)
+                },
+                onLoggedOut = {
+                    navController.navigate(Routes.SETUP) {
+                        popUpTo(Routes.HOME) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(Routes.SETTINGS_API) {
+            SetupScreen(
+                configStore = container.configStorage,
+                repository = container.repository,
+                isEditMode = true,
+                onBack = { navController.popBackStack() },
+                onSaved = {
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.HOME) { inclusive = true }
+                    }
+                },
+            )
+        }
+
+        composable(
+            route = Routes.DETAIL,
+            arguments = listOf(navArgument("torrentId") { type = NavType.StringType }),
+        ) { entry ->
+            val torrentId = entry.arguments?.getString("torrentId").orEmpty()
+            val preview = container.torrentPreviewCache[torrentId]
+            val detailViewModel: TorrentDetailViewModel = viewModel(
+                key = "detail_$torrentId",
+                factory = TorrentDetailViewModel.factory(
+                    torrentId = torrentId,
+                    previewItem = preview,
+                    repository = container.repository,
+                    networkClient = container.networkClient,
+                ),
+            )
+
+            TorrentDetailScreen(
+                viewModel = detailViewModel,
+                onBack = { navController.popBackStack() },
+                onFavoriteChanged = { id, collected ->
+                    container.torrentPreviewCache[id]?.let { cached ->
+                        container.torrentPreviewCache[id] = cached.copy(isCollected = collected)
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeScaffold(
+    container: AppContainer,
+    onOpenDetail: (TorrentItem) -> Unit,
+    onEditApiConfig: () -> Unit,
+    onLoggedOut: () -> Unit,
+) {
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val config by container.configStorage.configFlow.collectAsStateWithLifecycle()
+
+    val torrentsViewModel: TorrentListViewModel = viewModel(
+        key = "tab_torrents",
+        factory = TorrentListViewModel.factory(container.repository, onlyFav = false),
+    )
+    val favoritesViewModel: TorrentListViewModel = viewModel(
+        key = "tab_favorites",
+        factory = TorrentListViewModel.factory(container.repository, onlyFav = true),
+    )
+    val profileViewModel: ProfileViewModel = viewModel(
+        key = "tab_profile",
+        factory = ProfileViewModel.factory(container.repository),
+    )
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                HomeTab.entries.forEachIndexed { index, tab ->
+                    NavigationBarItem(
+                        selected = selectedTabIndex == index,
+                        onClick = {
+                            if (selectedTabIndex == index && tab == HomeTab.FAVORITES) {
+                                favoritesViewModel.refresh()
+                            } else if (selectedTabIndex != index && tab == HomeTab.FAVORITES) {
+                                favoritesViewModel.refresh()
+                            }
+                            selectedTabIndex = index
+                        },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding()),
+        ) {
+            when (HomeTab.entries[selectedTabIndex]) {
+                HomeTab.TORRENTS -> TorrentListScreen(
+                    viewModel = torrentsViewModel,
+                    showAdultCategory = config.showAdult,
+                    onTorrentClick = onOpenDetail,
+                )
+                HomeTab.FAVORITES -> TorrentListScreen(
+                    viewModel = favoritesViewModel,
+                    showAdultCategory = config.showAdult,
+                    onTorrentClick = onOpenDetail,
+                )
+                HomeTab.PROFILE -> ProfileScreen(
+                    viewModel = profileViewModel,
+                    configStore = container.configStorage,
+                    imageLoader = container.imageLoader,
+                    onEditApiConfig = onEditApiConfig,
+                    onLoggedOut = onLoggedOut,
+                )
+            }
+        }
+    }
+}

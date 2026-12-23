@@ -1,0 +1,517 @@
+package com.ningyvu.mteam.ui.screens.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.ningyvu.mteam.data.model.TorrentComment
+import com.ningyvu.mteam.ui.components.BadgePill
+import com.ningyvu.mteam.ui.components.BbCodeContent
+import com.ningyvu.mteam.ui.components.ImagePreviewDialog
+import com.ningyvu.mteam.ui.theme.MTeamColors
+import com.ningyvu.mteam.util.Formatters
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TorrentDetailScreen(
+    viewModel: TorrentDetailViewModel,
+    onBack: () -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var previewIndex by remember { mutableStateOf(0) }
+
+    LaunchedEffect(state.copiedLinkEvent) {
+        state.copiedLinkEvent?.let { url ->
+            clipboardManager.setText(AnnotatedString(url))
+            viewModel.consumeCopiedLink()
+        }
+    }
+
+    LaunchedEffect(state.snackbarMessage) {
+        state.snackbarMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.consumeSnackbar()
+        }
+    }
+
+    if (previewImages.isNotEmpty()) {
+        ImagePreviewDialog(
+            images = previewImages,
+            initialIndex = previewIndex,
+            onDismiss = { previewImages = emptyList() },
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = state.detail?.name ?: "种子详情",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    state.detail?.let { detail ->
+                        IconButton(onClick = { viewModel.toggleFavorite(onFavoriteChanged) }) {
+                            Icon(
+                                imageVector = if (detail.isCollected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = if (detail.isCollected) "取消收藏" else "收藏",
+                                tint = if (detail.isCollected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+    ) { innerPadding ->
+        val detail = state.detail
+        if (detail == null && state.isLoadingDetail) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+
+        if (detail == null && state.detailError != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(state.detailError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = viewModel::loadDetail) { Text("重试") }
+            }
+            return@Scaffold
+        }
+
+        if (detail == null) return@Scaffold
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Cover / Image carousel
+            if (detail.imageList.isNotEmpty()) {
+                item(key = "gallery") {
+                    val pagerState = rememberPagerState(pageCount = { detail.imageList.size })
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 10f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { page ->
+                            AsyncImage(
+                                model = detail.imageList[page],
+                                contentDescription = "封面图 ${page + 1}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable {
+                                        previewImages = detail.imageList
+                                        previewIndex = page
+                                    },
+                            )
+                        }
+                        if (detail.imageList.size > 1) {
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    text = "${pagerState.currentPage + 1}/${detail.imageList.size}",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Header metadata card
+            item(key = "header") {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = detail.name,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        if (detail.smallDescr.isNotBlank()) {
+                            Text(
+                                text = detail.smallDescr,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        // Badges
+                        val remaining = remember(detail.discountEndTime) {
+                            Formatters.formatRemainingTime(detail.discountEndTime)
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (detail.discount.isHighlighted) {
+                                val badgeColor = if (detail.discount.isFree) MTeamColors.FreeGreen else MTeamColors.PromoAmber
+                                val label = if (remaining != null) "${detail.discount.label} · $remaining" else detail.discount.label
+                                BadgePill(text = label, backgroundColor = badgeColor, textColor = Color.White)
+                            }
+                            detail.doubanRating?.let {
+                                BadgePill(
+                                    text = "豆瓣 $it",
+                                    backgroundColor = MTeamColors.DoubanGreen.copy(alpha = 0.14f),
+                                    textColor = MTeamColors.DoubanGreen,
+                                )
+                            }
+                            detail.imdbRating?.let {
+                                BadgePill(
+                                    text = "IMDb $it",
+                                    backgroundColor = MTeamColors.ImdbAmber.copy(alpha = 0.18f),
+                                    textColor = Color(0xFFB45309),
+                                )
+                            }
+                            detail.tags.forEach { tag ->
+                                val c = Color(tag.colorHex)
+                                BadgePill(text = tag.label, backgroundColor = c.copy(alpha = 0.14f), textColor = c)
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "大小 ${Formatters.formatBytes(detail.sizeBytes)}",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.ArrowUpward,
+                                        contentDescription = "做种",
+                                        tint = MTeamColors.SeederGreen,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = "${detail.seeders}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MTeamColors.SeederGreen,
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.ArrowDownward,
+                                        contentDescription = "下载",
+                                        tint = MTeamColors.LeecherAmber,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = "${detail.leechers}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MTeamColors.LeecherAmber,
+                                    )
+                                }
+                            }
+                        }
+
+                        detail.createdDate?.let { created ->
+                            Text(
+                                text = "发布时间：$created",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Action buttons row
+            item(key = "actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = { viewModel.downloadTorrentFile(context) },
+                        enabled = !state.isDownloadingTorrent,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (state.isDownloadingTorrent) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("下载 .torrent")
+                    }
+
+                    FilledTonalButton(
+                        onClick = viewModel::copyDownloadLink,
+                        enabled = !state.isCopyingLink,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (state.isCopyingLink) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("复制链接")
+                    }
+                }
+            }
+
+            // Description section
+            item(key = "description") {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "种子简介",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+
+                        when {
+                            state.isLoadingDetail && detail.descr.isBlank() -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                }
+                            }
+                            state.detailError != null && detail.descr.isBlank() -> {
+                                Text(
+                                    text = state.detailError.orEmpty(),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            else -> {
+                                BbCodeContent(
+                                    rawText = detail.descr,
+                                    onImageClick = { clickedUrl ->
+                                        previewImages = listOf(clickedUrl)
+                                        previewIndex = 0
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Comments header
+            item(key = "comments_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "评论 (${state.commentsTotal})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    if (state.isLoadingComments) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+
+            if (state.comments.isEmpty() && !state.isLoadingComments) {
+                item(key = "comments_empty") {
+                    Text(
+                        text = "暂无评论",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                items(state.comments, key = { "comment_${it.id}" }) { comment ->
+                    CommentCard(
+                        comment = comment,
+                        onImageClick = { url ->
+                            previewImages = listOf(url)
+                            previewIndex = 0
+                        },
+                    )
+                }
+            }
+
+            if (state.canLoadMoreComments) {
+                item(key = "comments_more") {
+                    OutlinedButton(
+                        onClick = { viewModel.loadComments(state.commentsPage + 1) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("加载更多评论")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentCard(
+    comment: TorrentComment,
+    onImageClick: (String) -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = comment.author,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = Formatters.formatRelativeTime(comment.createdDate),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            BbCodeContent(
+                rawText = comment.text,
+                onImageClick = onImageClick,
+            )
+        }
+    }
+}
