@@ -36,6 +36,42 @@ class BbCodeAndFormattersTest {
     }
 
     @Test
+    fun bbCodeParser_parsesAdjacentMarkdownImagesAndHtmlAndMarkdownBlocks() {
+        val raw = "![](https://img.m-team.cc/images/2025/11/06/a.gif)" +
+            "![](https://img.m-team.cc/images/2025/11/06/b.jpg)" +
+            "[![thumb](https://img.m-team.cc/c.png)](https://example.com)\n" +
+            "<img src=\"https://img.m-team.cc/d.webp\" />\n" +
+            "## 标题\n" +
+            "> 引用行1\n" +
+            "> 引用行2\n" +
+            "访问 [M-Team](https://kp.m-team.cc)\n" +
+            "```text\nMediaInfo line\n```"
+
+        val blocks = BbCodeParser.parse(raw)
+        val images = blocks.filterIsInstance<BbBlock.Image>().map { it.url }
+        assertEquals(
+            listOf(
+                "https://img.m-team.cc/images/2025/11/06/a.gif",
+                "https://img.m-team.cc/images/2025/11/06/b.jpg",
+                "https://img.m-team.cc/c.png",
+                "https://img.m-team.cc/d.webp",
+            ),
+            images,
+        )
+
+        val quotes = blocks.filterIsInstance<BbBlock.Quote>()
+        assertEquals(1, quotes.size)
+        assertEquals("引用行1\n引用行2", quotes[0].text)
+
+        val codes = blocks.filterIsInstance<BbBlock.Code>()
+        assertEquals(1, codes.size)
+        assertEquals("MediaInfo line", codes[0].text)
+
+        val linkBlock = blocks.filterIsInstance<BbBlock.Text>().first { it.links.isNotEmpty() }
+        assertEquals("https://kp.m-team.cc", linkBlock.links[0].url)
+    }
+
+    @Test
     fun formatters_formatsSizesAndRemainingTimeCorrectly() {
         assertEquals("0 B", Formatters.formatBytes(0L))
         assertEquals("1.00 KB", Formatters.formatBytes(1024L))

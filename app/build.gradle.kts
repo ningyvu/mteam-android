@@ -23,8 +23,8 @@ android {
         applicationId = "com.ningyvu.mteam"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.0-dev.3"
+        versionCode = 4
+        versionName = "0.1.0-dev.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -116,6 +116,7 @@ dependencies {
     implementation(libs.retrofit.kotlinx.serialization)
 
     implementation(libs.coil.compose)
+    implementation(libs.coil.gif)
     implementation(libs.androidx.security.crypto)
 
     testImplementation(libs.junit)

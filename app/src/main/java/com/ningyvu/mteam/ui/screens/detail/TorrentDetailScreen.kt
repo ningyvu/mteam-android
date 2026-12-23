@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +80,7 @@ import com.ningyvu.mteam.util.Formatters
 @Composable
 fun TorrentDetailScreen(
     viewModel: TorrentDetailViewModel,
+    webDetailUrl: String,
     onBack: () -> Unit,
     onFavoriteChanged: (String, Boolean) -> Unit,
 ) {
@@ -85,6 +88,7 @@ fun TorrentDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
 
     var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewIndex by remember { mutableStateOf(0) }
@@ -127,6 +131,14 @@ fun TorrentDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        runCatching { uriHandler.openUri(webDetailUrl) }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInBrowser,
+                            contentDescription = "在浏览器中打开",
+                        )
+                    }
                     state.detail?.let { detail ->
                         IconButton(onClick = { viewModel.toggleFavorite(onFavoriteChanged) }) {
                             Icon(
@@ -268,6 +280,13 @@ fun TorrentDetailScreen(
                                     text = "豆瓣 $it",
                                     backgroundColor = MTeamColors.DoubanGreen.copy(alpha = 0.14f),
                                     textColor = MTeamColors.DoubanGreen,
+                                    modifier = if (!detail.doubanUrl.isNullOrBlank()) {
+                                        Modifier.clickable {
+                                            runCatching { uriHandler.openUri(detail.doubanUrl) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                             }
                             detail.imdbRating?.let {
@@ -275,6 +294,13 @@ fun TorrentDetailScreen(
                                     text = "IMDb $it",
                                     backgroundColor = MTeamColors.ImdbAmber.copy(alpha = 0.18f),
                                     textColor = Color(0xFFB45309),
+                                    modifier = if (!detail.imdbUrl.isNullOrBlank()) {
+                                        Modifier.clickable {
+                                            runCatching { uriHandler.openUri(detail.imdbUrl) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                             }
                             detail.tags.forEach { tag ->
@@ -415,9 +441,9 @@ fun TorrentDetailScreen(
                             else -> {
                                 BbCodeContent(
                                     rawText = detail.descr,
-                                    onImageClick = { clickedUrl ->
-                                        previewImages = listOf(clickedUrl)
-                                        previewIndex = 0
+                                    onImageClick = { images, index ->
+                                        previewImages = images
+                                        previewIndex = index
                                     },
                                 )
                             }
@@ -455,9 +481,9 @@ fun TorrentDetailScreen(
                 items(state.comments, key = { "comment_${it.id}" }) { comment ->
                     CommentCard(
                         comment = comment,
-                        onImageClick = { url ->
-                            previewImages = listOf(url)
-                            previewIndex = 0
+                        onImageClick = { images, index ->
+                            previewImages = images
+                            previewIndex = index
                         },
                     )
                 }
@@ -480,7 +506,7 @@ fun TorrentDetailScreen(
 @Composable
 private fun CommentCard(
     comment: TorrentComment,
-    onImageClick: (String) -> Unit,
+    onImageClick: (images: List<String>, index: Int) -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),

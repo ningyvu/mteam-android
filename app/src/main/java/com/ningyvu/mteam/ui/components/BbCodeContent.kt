@@ -37,10 +37,11 @@ import com.ningyvu.mteam.util.BbCodeParser
 @Composable
 fun BbCodeContent(
     rawText: String,
-    onImageClick: (String) -> Unit,
+    onImageClick: (images: List<String>, index: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val blocks = remember(rawText) { BbCodeParser.parse(rawText) }
+    val allImages = remember(blocks) { blocks.filterIsInstance<BbBlock.Image>().map { it.url } }
     val uriHandler = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
     val quoteBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
@@ -99,16 +100,19 @@ fun BbCodeContent(
                 }
 
                 is BbBlock.Image -> {
+                    val imgIndex = remember(allImages, block.url) {
+                        allImages.indexOf(block.url).coerceAtLeast(0)
+                    }
                     AsyncImage(
                         model = block.url,
                         contentDescription = "详情图片",
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 120.dp, max = 480.dp)
+                            .heightIn(min = 120.dp, max = 520.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onImageClick(block.url) },
+                            .clickable { onImageClick(allImages, imgIndex) },
                     )
                 }
 

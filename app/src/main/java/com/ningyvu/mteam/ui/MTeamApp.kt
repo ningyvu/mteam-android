@@ -131,8 +131,13 @@ fun MTeamApp(container: AppContainer) {
                 ),
             )
 
+            val webDetailUrl = remember(torrentId) {
+                buildWebDetailUrl(container.configStorage.currentConfig().baseUrl, torrentId)
+            }
+
             TorrentDetailScreen(
                 viewModel = detailViewModel,
+                webDetailUrl = webDetailUrl,
                 onBack = { navController.popBackStack() },
                 onFavoriteChanged = { id, collected ->
                     container.torrentPreviewCache[id]?.let { cached ->
@@ -142,6 +147,18 @@ fun MTeamApp(container: AppContainer) {
             )
         }
     }
+}
+
+private fun buildWebDetailUrl(apiBaseUrl: String, torrentId: String): String {
+    val uri = android.net.Uri.parse(apiBaseUrl)
+    val scheme = uri.scheme?.takeIf { it.isNotBlank() } ?: "https"
+    val rawHost = uri.host?.takeIf { it.isNotBlank() } ?: "api.m-team.cc"
+    val webHost = if (rawHost.startsWith("api.", ignoreCase = true)) {
+        "kp." + rawHost.substring(4)
+    } else {
+        rawHost
+    }
+    return "$scheme://$webHost/detail/$torrentId"
 }
 
 @Composable
