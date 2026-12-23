@@ -1,12 +1,12 @@
 package com.ningyvu.mteam.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -18,9 +18,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,111 +56,190 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
-fun ImagePreviewDialog(
+fun ImagePreviewOverlay(
     images: List<String>,
     initialIndex: Int,
+    sourceBounds: Rect?,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (images.isEmpty()) return
     val safeStart = initialIndex.coerceIn(0, images.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { images.size })
-    var showChrome by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    // 0f = collapsed at sourceBounds, 1f = full-screen open
+    val openProgress = remember { Animatable(0f) }
+    var overlaySize by remember { mutableStateOf(IntSize.Zero) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var dragAlphaFactor by remember { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(Unit) {
+        openProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        )
+    }
+
+    fun triggerAnimatedDismiss(flyOutDirectionY: Float = 0f) {
+        if (isDismissing) return
+        isDismissing = true
+        scope.launch {
+            if (flyOutDirectionY != 0f) {
+                openProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                )
+            } else {
+                openProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                )
+            }
+            onDismiss()
+        }
+    }
+
+    BackHandler(enabled = !isDismissing) {
+        triggerAnimatedDismiss()
+    }
+
+    // Shared-element transform computed from sourceBounds -> full-screen overlaySize
+    val useSharedBounds = sourceBounds != null &&
+        overlaySize.width > 0 &&
+        overlaySize.height > 0 &&
+        pagerState.currentPage == safeStart
+
+    val progress = openProgress.value
+    val startScale = if (useSharedBounds && sourceBounds != null) {
+        val sx = sourceBounds.width / overlaySize.width.toFloat()
+        val sy = sourceBounds.height / overlaySize.height.toFloat()
+        maxOf(sx, sy).coerceIn(0.18f, 1f)
+    } else {
+        0.88f
+    }
+    val startTx = if (useSharedBounds && sourceBounds != null) {
+        sourceBounds.center.x - overlaySize.width / 2f
+    } else {
+        0f
+    }
+    val startTy = if (useSharedBounds && sourceBounds != null) {
+        sourceBounds.center.y - overlaySize.height / 2f
+    } else {
+        0f
+    }
+
+    val heroScale = startScale + (1f - startScale) * progress
+    val heroTx = startTx * (1f - progress)
+    val heroTy = startTy * (1f - progress)
+    val scrimAlpha = (0.96f * progress * dragAlphaFactor).coerceIn(0f, 0.96f)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { overlaySize = it }
+            .background(Color.Black.copy(alpha = scrimAlpha)),
     ) {
-        Box(
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.96f)),
+                .graphicsLayer {
+                    scaleX = heroScale
+                    scaleY = heroScale
+                    translationX = heroTx
+                    translationY = heroTy
+                    alpha = if (useSharedBounds) {
+                        (progress * 3f).coerceIn(0f, 1f)
+                    } else {
+                        progress
+                    }
+                },
+        ) { page ->
+            ZoomableDismissibleImagePage(
+                imageUrl = images[page],
+                isCurrentPage = pagerState.currentPage == page,
+                onSingleTap = { triggerAnimatedDismiss() },
+                onVerticalDragProgress = { factor -> dragAlphaFactor = factor },
+                onVerticalDismiss = { dirY -> triggerAnimatedDismiss(dirY) },
+            )
+        }
+
+        // Top bar: always shows current/total counter + close button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .graphicsLayer { alpha = (progress * dragAlphaFactor).coerceIn(0f, 1f) },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                ZoomableImagePage(
-                    imageUrl = images[page],
-                    isCurrentPage = pagerState.currentPage == page,
-                    onSingleTap = { showChrome = !showChrome },
+            Surface(
+                color = Color.Black.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Text(
+                    text = "${pagerState.currentPage + 1} / ${images.size}",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
 
-            AnimatedVisibility(
-                visible = showChrome,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp),
+            IconButton(
+                onClick = { triggerAnimatedDismiss() },
+                modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape),
             ) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "关闭",
-                        tint = Color.White,
-                    )
-                }
-            }
-
-            if (images.size > 1) {
-                AnimatedVisibility(
-                    visible = showChrome,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 28.dp),
-                ) {
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text(
-                            text = "${pagerState.currentPage + 1} / ${images.size}",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "关闭",
+                    tint = Color.White,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ZoomableImagePage(
+private fun ZoomableDismissibleImagePage(
     imageUrl: String,
     isCurrentPage: Boolean,
     onSingleTap: () -> Unit,
+    onVerticalDragProgress: (Float) -> Unit,
+    onVerticalDismiss: (Float) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
+    val touchSlopPx = with(density) { 8.dp.toPx() }
+
     val scaleAnim = remember { Animatable(1f) }
     val offsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val dismissOffsetY = remember { Animatable(0f) }
+
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var retryNonce by remember(imageUrl) { mutableIntStateOf(0) }
 
-    // Reset zoom smoothly when swiping away from this page
     LaunchedEffect(isCurrentPage) {
-        if (!isCurrentPage && scaleAnim.value != 1f) {
-            scaleAnim.snapTo(1f)
-            offsetAnim.snapTo(Offset.Zero)
+        if (!isCurrentPage) {
+            if (scaleAnim.value != 1f) scaleAnim.snapTo(1f)
+            if (offsetAnim.value != Offset.Zero) offsetAnim.snapTo(Offset.Zero)
+            if (dismissOffsetY.value != 0f) dismissOffsetY.snapTo(0f)
         }
     }
 
@@ -177,6 +261,10 @@ private fun ZoomableImagePage(
             .crossfade(true)
             .build()
     }
+
+    val screenHeight = containerSize.height.coerceAtLeast(1).toFloat()
+    val currentDragY = dismissOffsetY.value
+    val dragDismissScale = (1f - (abs(currentDragY) / (screenHeight * 1.4f))).coerceIn(0.68f, 1f)
 
     Box(
         modifier = Modifier
@@ -209,19 +297,30 @@ private fun ZoomableImagePage(
                     },
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(dismissThresholdPx, touchSlopPx) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var verticalDismissLocked = false
+                    var horizontalSwipeLocked = false
+                    var totalDx = 0f
+                    var totalDy = 0f
+
                     do {
                         val event = awaitPointerEvent()
                         val pointerCount = event.changes.count { it.pressed }
                         val zoomChange = event.calculateZoom()
                         val panChange = event.calculatePan()
 
-                        val isZooming = pointerCount >= 2 || kotlin.math.abs(zoomChange - 1f) > 0.005f
-                        val isPanningWhenZoomed = scaleAnim.value > 1.02f && panChange != Offset.Zero
+                        val isZooming = pointerCount >= 2 || abs(zoomChange - 1f) > 0.005f
+                        val isZoomed = scaleAnim.value > 1.02f
 
-                        if (isZooming || isPanningWhenZoomed) {
+                        if (isZooming || isZoomed) {
+                            // Reset any vertical dismiss drag if user pinches
+                            if (verticalDismissLocked) {
+                                verticalDismissLocked = false
+                                scope.launch { dismissOffsetY.snapTo(0f) }
+                                onVerticalDragProgress(1f)
+                            }
                             val prevScale = scaleAnim.value
                             val nextScale = (prevScale * zoomChange).coerceIn(1f, 4.5f)
                             val nextOffset = if (nextScale <= 1.01f) {
@@ -238,7 +337,6 @@ private fun ZoomableImagePage(
                                 }
                                 clampOffset(adjusted, nextScale)
                             }
-
                             scope.launch {
                                 scaleAnim.snapTo(nextScale)
                                 offsetAnim.snapTo(nextOffset)
@@ -246,11 +344,59 @@ private fun ZoomableImagePage(
                             event.changes.forEach { change ->
                                 if (change.positionChanged()) change.consume()
                             }
+                        } else if (pointerCount == 1 && panChange != Offset.Zero) {
+                            totalDx += panChange.x
+                            totalDy += panChange.y
+
+                            if (!verticalDismissLocked && !horizontalSwipeLocked) {
+                                if (abs(totalDy) > touchSlopPx && abs(totalDy) > abs(totalDx) * 1.2f) {
+                                    verticalDismissLocked = true
+                                } else if (abs(totalDx) > touchSlopPx && abs(totalDx) > abs(totalDy)) {
+                                    horizontalSwipeLocked = true
+                                }
+                            }
+
+                            if (verticalDismissLocked) {
+                                val nextY = dismissOffsetY.value + panChange.y
+                                val height = containerSize.height.coerceAtLeast(1).toFloat()
+                                val factor = (1f - abs(nextY) / (height * 0.45f)).coerceIn(0.15f, 1f)
+                                scope.launch { dismissOffsetY.snapTo(nextY) }
+                                onVerticalDragProgress(factor)
+                                event.changes.forEach { change ->
+                                    if (change.positionChanged()) change.consume()
+                                }
+                            }
                         }
                     } while (event.changes.any { it.pressed })
 
-                    // Snap cleanly back to 1f if nearly unzoomed
-                    if (scaleAnim.value < 1.05f && (scaleAnim.value != 1f || offsetAnim.value != Offset.Zero)) {
+                    if (verticalDismissLocked) {
+                        val finalY = dismissOffsetY.value
+                        if (abs(finalY) > dismissThresholdPx) {
+                            val targetY = if (finalY > 0f) {
+                                containerSize.height.toFloat()
+                            } else {
+                                -containerSize.height.toFloat()
+                            }
+                            scope.launch {
+                                dismissOffsetY.animateTo(
+                                    targetValue = targetY,
+                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                )
+                            }
+                            onVerticalDismiss(finalY)
+                        } else {
+                            scope.launch {
+                                dismissOffsetY.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                )
+                            }
+                            onVerticalDragProgress(1f)
+                        }
+                    } else if (scaleAnim.value < 1.05f && (scaleAnim.value != 1f || offsetAnim.value != Offset.Zero)) {
                         scope.launch {
                             val specF = tween<Float>(180, easing = FastOutSlowInEasing)
                             val specO = tween<Offset>(180, easing = FastOutSlowInEasing)
@@ -271,10 +417,10 @@ private fun ZoomableImagePage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(
-                    scaleX = scaleAnim.value,
-                    scaleY = scaleAnim.value,
+                    scaleX = scaleAnim.value * dragDismissScale,
+                    scaleY = scaleAnim.value * dragDismissScale,
                     translationX = offsetAnim.value.x,
-                    translationY = offsetAnim.value.y,
+                    translationY = offsetAnim.value.y + currentDragY,
                 ),
             loading = {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

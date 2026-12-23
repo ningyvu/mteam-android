@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,7 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -54,7 +58,7 @@ import com.ningyvu.mteam.util.BbCodeParser
 @Composable
 fun BbCodeContent(
     rawText: String,
-    onImageClick: (images: List<String>, index: Int) -> Unit,
+    onImageClick: (images: List<String>, index: Int, sourceBounds: Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val blocks = remember(rawText) { BbCodeParser.parse(rawText) }
@@ -88,7 +92,7 @@ fun BbCodeContent(
 fun BbBlockItem(
     block: BbBlock,
     allImages: List<String>,
-    onImageClick: (images: List<String>, index: Int) -> Unit,
+    onImageClick: (images: List<String>, index: Int, sourceBounds: Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
@@ -134,7 +138,7 @@ fun BbBlockItem(
             }
             RetryableInlineImage(
                 url = block.url,
-                onClick = { onImageClick(allImages, imgIndex) },
+                onClick = { bounds -> onImageClick(allImages, imgIndex, bounds) },
                 modifier = modifier,
             )
         }
@@ -196,11 +200,12 @@ fun BbBlockItem(
 @Composable
 private fun RetryableInlineImage(
     url: String,
-    onClick: () -> Unit,
+    onClick: (Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var retryNonce by remember(url) { mutableIntStateOf(0) }
+    var imageBounds by remember(url) { mutableStateOf<Rect?>(null) }
 
     val imageRequest = remember(url, retryNonce) {
         ImageRequest.Builder(context)
@@ -221,7 +226,8 @@ private fun RetryableInlineImage(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .clickable(onClick = onClick),
+            .onGloballyPositioned { coords -> imageBounds = coords.boundsInRoot() }
+            .clickable { onClick(imageBounds) },
         loading = {
             Box(
                 modifier = Modifier

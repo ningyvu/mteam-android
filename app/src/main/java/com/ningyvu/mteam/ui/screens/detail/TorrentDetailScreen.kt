@@ -70,8 +70,11 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -86,7 +89,7 @@ import com.ningyvu.mteam.data.model.TorrentComment
 import com.ningyvu.mteam.ui.components.BadgePill
 import com.ningyvu.mteam.ui.components.BbBlockItem
 import com.ningyvu.mteam.ui.components.BbCodeContent
-import com.ningyvu.mteam.ui.components.ImagePreviewDialog
+import com.ningyvu.mteam.ui.components.ImagePreviewOverlay
 import com.ningyvu.mteam.ui.theme.MTeamColors
 import com.ningyvu.mteam.util.BbBlock
 import com.ningyvu.mteam.util.BbCodeParser
@@ -113,6 +116,13 @@ fun TorrentDetailScreen(
 
     var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewIndex by remember { mutableStateOf(0) }
+    var previewSourceBounds by remember { mutableStateOf<Rect?>(null) }
+
+    fun openPreview(images: List<String>, index: Int, bounds: Rect?) {
+        previewImages = images
+        previewIndex = index
+        previewSourceBounds = bounds
+    }
 
     LaunchedEffect(state.copiedLinkEvent) {
         state.copiedLinkEvent?.let { url ->
@@ -128,15 +138,8 @@ fun TorrentDetailScreen(
         }
     }
 
-    if (previewImages.isNotEmpty()) {
-        ImagePreviewDialog(
-            images = previewImages,
-            initialIndex = previewIndex,
-            onDismiss = { previewImages = emptyList() },
-        )
-    }
-
-    Scaffold(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -255,16 +258,15 @@ fun TorrentDetailScreen(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
+                            var coverBounds by remember(page) { mutableStateOf<Rect?>(null) }
                             AsyncImage(
                                 model = detail.imageList[page],
                                 contentDescription = "封面图 ${page + 1}",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clickable {
-                                        previewImages = detail.imageList
-                                        previewIndex = page
-                                    },
+                                    .onGloballyPositioned { coords -> coverBounds = coords.boundsInRoot() }
+                                    .clickable { openPreview(detail.imageList, page, coverBounds) },
                             )
                         }
                         if (detail.imageList.size > 1) {
@@ -504,9 +506,8 @@ fun TorrentDetailScreen(
                         BbBlockItem(
                             block = block,
                             allImages = descriptionImages,
-                            onImageClick = { images, index ->
-                                previewImages = images
-                                previewIndex = index
+                            onImageClick = { images, index, bounds ->
+                                openPreview(images, index, bounds)
                             },
                         )
                     }
@@ -542,9 +543,8 @@ fun TorrentDetailScreen(
                 items(state.comments, key = { "comment_${it.id}" }) { comment ->
                     CommentCard(
                         comment = comment,
-                        onImageClick = { images, index ->
-                            previewImages = images
-                            previewIndex = index
+                        onImageClick = { images, index, bounds ->
+                            openPreview(images, index, bounds)
                         },
                     )
                 }
@@ -562,12 +562,25 @@ fun TorrentDetailScreen(
             }
         }
     }
+
+        if (previewImages.isNotEmpty()) {
+            ImagePreviewOverlay(
+                images = previewImages,
+                initialIndex = previewIndex,
+                sourceBounds = previewSourceBounds,
+                onDismiss = {
+                    previewImages = emptyList()
+                    previewSourceBounds = null
+                },
+            )
+        }
+    }
 }
 
 @Composable
 private fun CommentCard(
     comment: TorrentComment,
-    onImageClick: (images: List<String>, index: Int) -> Unit,
+    onImageClick: (images: List<String>, index: Int, sourceBounds: Rect?) -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
