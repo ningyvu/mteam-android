@@ -4,11 +4,26 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stylized "M" geometric emblem -->
+
+    <!-- Left and right vertical stems extending cleanly to the bottom edge -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M26,74 L26,34 L36,34 L54,57 L72,34 L82,34 L82,74 L73,74 L73,47 L56,68 L52,68 L35,47 L35,74 Z" />
+        android:fillColor="#231C0C"
+        android:pathData="M38.2,54h4.6v54h-4.6z" />
     <path
-        android:fillColor="#22C55E"
-        android:pathData="M54,24 L60,30 L54,36 L48,30 Z" />
+        android:fillColor="#231C0C"
+        android:pathData="M65.2,54h4.6v54h-4.6z" />
+
+    <!-- Left white circle with bold dark outline -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40.5,44.2a8.8,8.8 0 1,0 0,17.6a8.8,8.8 0 1,0 0,-17.6z"
+        android:strokeWidth="3.8"
+        android:strokeColor="#231C0C" />
+
+    <!-- Right white circle with bold dark outline -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67.5,44.2a8.8,8.8 0 1,0 0,17.6a8.8,8.8 0 1,0 0,-17.6z"
+        android:strokeWidth="3.8"
+        android:strokeColor="#231C0C" />
 </vector>

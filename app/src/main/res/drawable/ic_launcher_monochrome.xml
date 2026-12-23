@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Stylized monochrome M-Team silhouette for Android 13+ themed icons -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M28,28h52c3.3,0 6,2.7 6,6v46h-16.2v-19.5c3.8,-1.5 6.5,-5.2 6.5,-9.5c0,-5.6 -4.6,-10.2 -10.2,-10.2c-5.6,0 -10.2,4.6 -10.2,10.2c0,4.3 2.7,8 6.5,9.5v19.5h-16.8v-19.5c3.8,-1.5 6.5,-5.2 6.5,-9.5c0,-5.6 -4.6,-10.2 -10.2,-10.2c-5.6,0 -10.2,4.6 -10.2,10.2c0,4.3 2.7,8 6.5,9.5v19.5h-15.2v-46c0,-3.3 2.7,-6 6,-6z" />
+</vector>
