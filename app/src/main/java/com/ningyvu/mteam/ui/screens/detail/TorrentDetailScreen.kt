@@ -117,6 +117,7 @@ fun TorrentDetailScreen(
     var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewIndex by remember { mutableStateOf(0) }
     var previewSourceBounds by remember { mutableStateOf<Rect?>(null) }
+    val imageBoundsMap = remember { mutableMapOf<String, Rect>() }
 
     fun openPreview(images: List<String>, index: Int, bounds: Rect?) {
         previewImages = images
@@ -265,7 +266,11 @@ fun TorrentDetailScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .onGloballyPositioned { coords -> coverBounds = coords.boundsInRoot() }
+                                    .onGloballyPositioned { coords ->
+                                        val b = coords.boundsInRoot()
+                                        coverBounds = b
+                                        imageBoundsMap[detail.imageList[page]] = b
+                                    }
                                     .clickable { openPreview(detail.imageList, page, coverBounds) },
                             )
                         }
@@ -506,6 +511,7 @@ fun TorrentDetailScreen(
                         BbBlockItem(
                             block = block,
                             allImages = descriptionImages,
+                            onImageBoundsChanged = { url, bounds -> imageBoundsMap[url] = bounds },
                             onImageClick = { images, index, bounds ->
                                 openPreview(images, index, bounds)
                             },
@@ -568,6 +574,7 @@ fun TorrentDetailScreen(
                 images = previewImages,
                 initialIndex = previewIndex,
                 sourceBounds = previewSourceBounds,
+                boundsLookup = { url -> imageBoundsMap[url] },
                 onDismiss = {
                     previewImages = emptyList()
                     previewSourceBounds = null

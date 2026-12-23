@@ -59,6 +59,7 @@ import com.ningyvu.mteam.util.BbCodeParser
 fun BbCodeContent(
     rawText: String,
     onImageClick: (images: List<String>, index: Int, sourceBounds: Rect?) -> Unit,
+    onImageBoundsChanged: (url: String, bounds: Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val blocks = remember(rawText) { BbCodeParser.parse(rawText) }
@@ -83,6 +84,7 @@ fun BbCodeContent(
                 block = block,
                 allImages = allImages,
                 onImageClick = onImageClick,
+                onImageBoundsChanged = onImageBoundsChanged,
             )
         }
     }
@@ -93,6 +95,7 @@ fun BbBlockItem(
     block: BbBlock,
     allImages: List<String>,
     onImageClick: (images: List<String>, index: Int, sourceBounds: Rect?) -> Unit,
+    onImageBoundsChanged: (url: String, bounds: Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
@@ -138,6 +141,7 @@ fun BbBlockItem(
             }
             RetryableInlineImage(
                 url = block.url,
+                onBoundsChanged = { bounds -> onImageBoundsChanged(block.url, bounds) },
                 onClick = { bounds -> onImageClick(allImages, imgIndex, bounds) },
                 modifier = modifier,
             )
@@ -200,6 +204,7 @@ fun BbBlockItem(
 @Composable
 private fun RetryableInlineImage(
     url: String,
+    onBoundsChanged: (Rect) -> Unit,
     onClick: (Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -226,7 +231,11 @@ private fun RetryableInlineImage(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .onGloballyPositioned { coords -> imageBounds = coords.boundsInRoot() }
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInRoot()
+                imageBounds = bounds
+                onBoundsChanged(bounds)
+            }
             .clickable { onClick(imageBounds) },
         loading = {
             Box(
