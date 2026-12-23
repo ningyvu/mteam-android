@@ -5,6 +5,7 @@ data class AppConfig(
     val baseUrl: String = DEFAULT_BASE_URL,
     val userAgent: String = DEFAULT_USER_AGENT,
     val showAdult: Boolean = false,
+    val includePrerelease: Boolean = true,
 ) {
     val isConfigured: Boolean
         get() = apiKey.isNotBlank() && baseUrl.isNotBlank()
@@ -301,4 +302,17 @@ data class TorrentCommentList(
     val total: Int,
     val totalPages: Int,
     val comments: List<TorrentComment>,
+)
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val title: String,
+    val releaseNotes: String,
+    val isPrerelease: Boolean,
+    val publishedAt: String?,
+    val htmlUrl: String,
+    val apkName: String,
+    val apkDownloadUrl: String,
+    val apkSizeBytes: Long,
+    val expectedSha256: String? = null,
 )

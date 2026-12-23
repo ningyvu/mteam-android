@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.ningyvu.mteam.data.local.SecureConfigStorage
 import com.ningyvu.mteam.data.model.TorrentItem
+import com.ningyvu.mteam.data.remote.AppUpdateService
 import com.ningyvu.mteam.data.remote.MTeamNetworkClient
 import com.ningyvu.mteam.data.repository.MTeamRepository
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +17,7 @@ class AppContainer(application: Application) {
         apiService = networkClient.apiService,
         networkClient = networkClient,
     )
+    val updateService: AppUpdateService = AppUpdateService()
     val imageLoader: ImageLoader = networkClient.createImageLoader(application)
     val torrentPreviewCache: ConcurrentHashMap<String, TorrentItem> = ConcurrentHashMap()
 }

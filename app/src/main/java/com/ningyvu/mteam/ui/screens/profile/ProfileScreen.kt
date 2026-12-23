@@ -15,12 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -68,6 +70,8 @@ fun ProfileScreen(
     viewModel: ProfileViewModel,
     configStore: ConfigStore,
     imageLoader: ImageLoader,
+    isCheckingUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
     onEditApiConfig: () -> Unit,
     onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -274,6 +278,34 @@ fun ProfileScreen(
                                 onCheckedChange = { configStore.updateShowAdult(it) },
                             )
                         },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ListItem(
+                        headlineContent = { Text("接收 Pre-release（测试版更新）") },
+                        supportingContent = {
+                            Text(if (config.includePrerelease) "检查更新时包含 dev / pre-release 版本" else "仅接收正式版（Stable Release）更新")
+                        },
+                        leadingContent = { Icon(Icons.Default.Science, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = config.includePrerelease,
+                                onCheckedChange = { configStore.updateIncludePrerelease(it) },
+                            )
+                        },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                    ListItem(
+                        headlineContent = { Text("检查应用更新") },
+                        supportingContent = { Text("当前版本 v${BuildConfig.VERSION_NAME}") },
+                        leadingContent = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
+                        trailingContent = {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            }
+                        },
+                        modifier = Modifier.clickable(enabled = !isCheckingUpdate, onClick = onCheckUpdate),
                     )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
 

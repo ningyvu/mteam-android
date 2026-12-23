@@ -11,8 +11,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -29,6 +33,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.ningyvu.mteam.AppContainer
 import com.ningyvu.mteam.data.model.TorrentItem
+import com.ningyvu.mteam.ui.components.UpdateDialog
+import com.ningyvu.mteam.ui.components.UpdateViewModel
 import com.ningyvu.mteam.ui.screens.detail.TorrentDetailScreen
 import com.ningyvu.mteam.ui.screens.detail.TorrentDetailViewModel
 import com.ningyvu.mteam.ui.screens.profile.ProfileScreen
@@ -160,8 +166,35 @@ private fun HomeScaffold(
         key = "tab_profile",
         factory = ProfileViewModel.factory(container.repository),
     )
+    val updateViewModel: UpdateViewModel = viewModel(
+        key = "app_updater",
+        factory = UpdateViewModel.factory(container.updateService, container.configStorage),
+    )
+    val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        updateViewModel.autoCheckOnce()
+    }
+
+    LaunchedEffect(updateState.toastMessage) {
+        updateState.toastMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            updateViewModel.consumeToast()
+        }
+    }
+
+    UpdateDialog(
+        state = updateState,
+        onStartUpdate = { updateViewModel.startDownloadAndInstall(context) },
+        onRetryInstall = { updateViewModel.retryInstall(context) },
+        onOpenPermissionSettings = { updateViewModel.openInstallPermissionSettings(context) },
+        onDismiss = updateViewModel::dismissDialog,
+    )
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             NavigationBar {
                 HomeTab.entries.forEachIndexed { index, tab ->
@@ -202,6 +235,8 @@ private fun HomeScaffold(
                     viewModel = profileViewModel,
                     configStore = container.configStorage,
                     imageLoader = container.imageLoader,
+                    isCheckingUpdate = updateState.isChecking,
+                    onCheckUpdate = { updateViewModel.checkForUpdates(manual = true) },
                     onEditApiConfig = onEditApiConfig,
                     onLoggedOut = onLoggedOut,
                 )

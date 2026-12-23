@@ -15,6 +15,7 @@ interface ConfigStore {
     fun currentConfig(): AppConfig
     fun saveConfig(config: AppConfig)
     fun updateShowAdult(showAdult: Boolean)
+    fun updateIncludePrerelease(includePrerelease: Boolean)
     fun clearApiKey()
 }
 
@@ -37,6 +38,7 @@ class SecureConfigStorage(context: Context) : ConfigStore {
             .putString(KEY_BASE_URL, sanitized.baseUrl)
             .putString(KEY_USER_AGENT, sanitized.userAgent)
             .putBoolean(KEY_SHOW_ADULT, sanitized.showAdult)
+            .putBoolean(KEY_INCLUDE_PRERELEASE, sanitized.includePrerelease)
             .apply()
         _configFlow.value = sanitized
     }
@@ -44,6 +46,12 @@ class SecureConfigStorage(context: Context) : ConfigStore {
     override fun updateShowAdult(showAdult: Boolean) {
         val updated = _configFlow.value.copy(showAdult = showAdult)
         prefs.edit().putBoolean(KEY_SHOW_ADULT, showAdult).apply()
+        _configFlow.value = updated
+    }
+
+    override fun updateIncludePrerelease(includePrerelease: Boolean) {
+        val updated = _configFlow.value.copy(includePrerelease = includePrerelease)
+        prefs.edit().putBoolean(KEY_INCLUDE_PRERELEASE, includePrerelease).apply()
         _configFlow.value = updated
     }
 
@@ -60,6 +68,10 @@ class SecureConfigStorage(context: Context) : ConfigStore {
             userAgent = prefs.getString(KEY_USER_AGENT, AppConfig.DEFAULT_USER_AGENT)
                 ?.takeIf { it.isNotBlank() } ?: AppConfig.DEFAULT_USER_AGENT,
             showAdult = prefs.getBoolean(KEY_SHOW_ADULT, false),
+            includePrerelease = prefs.getBoolean(
+                KEY_INCLUDE_PRERELEASE,
+                com.ningyvu.mteam.BuildConfig.VERSION_NAME.contains("-"),
+            ),
         )
     }
 
@@ -71,6 +83,7 @@ class SecureConfigStorage(context: Context) : ConfigStore {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_USER_AGENT = "user_agent"
         private const val KEY_SHOW_ADULT = "show_adult"
+        private const val KEY_INCLUDE_PRERELEASE = "include_prerelease"
 
         fun normalizeBaseUrl(raw: String?): String {
             val trimmed = raw?.trim().orEmpty()
