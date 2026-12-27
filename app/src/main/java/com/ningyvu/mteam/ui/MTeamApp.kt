@@ -170,7 +170,7 @@ fun MTeamApp(container: AppContainer) {
     }
 }
 
-private fun buildWebDetailUrl(apiBaseUrl: String, torrentId: String): String {
+private fun buildWebBaseUrl(apiBaseUrl: String): String {
     val uri = android.net.Uri.parse(apiBaseUrl)
     val scheme = uri.scheme?.takeIf { it.isNotBlank() } ?: "https"
     val rawHost = uri.host?.takeIf { it.isNotBlank() } ?: "api.m-team.cc"
@@ -179,7 +179,11 @@ private fun buildWebDetailUrl(apiBaseUrl: String, torrentId: String): String {
     } else {
         rawHost
     }
-    return "$scheme://$webHost/detail/$torrentId"
+    return "$scheme://$webHost"
+}
+
+private fun buildWebDetailUrl(apiBaseUrl: String, torrentId: String): String {
+    return "${buildWebBaseUrl(apiBaseUrl)}/detail/$torrentId"
 }
 
 @Composable
@@ -275,6 +279,7 @@ private fun HomeScaffold(
                 )
                 HomeTab.MESSAGES -> SocialScreen(
                     viewModel = socialViewModel,
+                    webBaseUrl = remember(config.baseUrl) { buildWebBaseUrl(config.baseUrl) },
                     scrollToTopTrigger = socialScrollTopTrigger,
                     modifier = Modifier.padding(bottom = bottomBarHeightDp),
                 )
