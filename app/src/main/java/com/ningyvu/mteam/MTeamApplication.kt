@@ -9,6 +9,7 @@ import com.ningyvu.mteam.data.remote.AppUpdateService
 import com.ningyvu.mteam.data.remote.MTeamNetworkClient
 import com.ningyvu.mteam.data.repository.MTeamCardRepository
 import com.ningyvu.mteam.data.repository.MTeamRepository
+import com.ningyvu.mteam.data.repository.MTeamSocialRepository
 import java.util.concurrent.ConcurrentHashMap
 
 class AppContainer(application: Application) {
@@ -19,6 +20,9 @@ class AppContainer(application: Application) {
         networkClient = networkClient,
     )
     val cardRepository: MTeamCardRepository = MTeamCardRepository(
+        apiService = networkClient.apiService,
+    )
+    val socialRepository: MTeamSocialRepository = MTeamSocialRepository(
         apiService = networkClient.apiService,
     )
     val updateService: AppUpdateService = AppUpdateService()

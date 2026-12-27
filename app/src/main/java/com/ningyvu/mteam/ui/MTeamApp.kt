@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -54,6 +57,8 @@ import com.ningyvu.mteam.ui.screens.detail.TorrentDetailViewModel
 import com.ningyvu.mteam.ui.screens.profile.ProfileScreen
 import com.ningyvu.mteam.ui.screens.profile.ProfileViewModel
 import com.ningyvu.mteam.ui.screens.setup.SetupScreen
+import com.ningyvu.mteam.ui.screens.social.SocialScreen
+import com.ningyvu.mteam.ui.screens.social.SocialViewModel
 import com.ningyvu.mteam.ui.screens.torrents.TorrentListScreen
 import com.ningyvu.mteam.ui.screens.torrents.TorrentListViewModel
 
@@ -69,6 +74,7 @@ private object Routes {
 private enum class HomeTab(val label: String, val icon: ImageVector) {
     TORRENTS("资源", Icons.Default.Explore),
     CARDS("集卡", Icons.Default.Style),
+    MESSAGES("消息", Icons.Default.Mail),
     FAVORITES("收藏", Icons.Default.Bookmark),
     PROFILE("我的", Icons.Default.Person),
 }
@@ -188,6 +194,7 @@ private fun HomeScaffold(
     val barHideProgress = remember { Animatable(0f) }
     var bottomBarHeightPx by remember { mutableFloatStateOf(0f) }
     var torrentsScrollTopTrigger by remember { mutableIntStateOf(0) }
+    var socialScrollTopTrigger by remember { mutableIntStateOf(0) }
     var favoritesScrollTopTrigger by remember { mutableIntStateOf(0) }
     val config by container.configStorage.configFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -202,6 +209,10 @@ private fun HomeScaffold(
         key = "tab_cards",
         factory = CardsViewModel.factory(container.cardRepository),
     )
+    val socialViewModel: SocialViewModel = viewModel(
+        key = "tab_social",
+        factory = SocialViewModel.factory(container.socialRepository),
+    )
     val favoritesViewModel: TorrentListViewModel = viewModel(
         key = "tab_favorites",
         factory = TorrentListViewModel.factory(container.repository, onlyFav = true),
@@ -214,12 +225,14 @@ private fun HomeScaffold(
         key = "app_updater",
         factory = UpdateViewModel.factory(container.updateService, container.configStorage),
     )
+    val socialState by socialViewModel.uiState.collectAsStateWithLifecycle()
     val updateState by updateViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         updateViewModel.autoCheckOnce()
+        socialViewModel.refreshStats()
     }
 
     LaunchedEffect(updateState.toastMessage) {
@@ -258,6 +271,11 @@ private fun HomeScaffold(
                 )
                 HomeTab.CARDS -> CardsScreen(
                     viewModel = cardsViewModel,
+                    modifier = Modifier.padding(bottom = bottomBarHeightDp),
+                )
+                HomeTab.MESSAGES -> SocialScreen(
+                    viewModel = socialViewModel,
+                    scrollToTopTrigger = socialScrollTopTrigger,
                     modifier = Modifier.padding(bottom = bottomBarHeightDp),
                 )
                 HomeTab.FAVORITES -> TorrentListScreen(
@@ -299,17 +317,35 @@ private fun HomeScaffold(
                             if (selectedTabIndex == index) {
                                 when (tab) {
                                     HomeTab.TORRENTS -> torrentsScrollTopTrigger++
+                                    HomeTab.MESSAGES -> socialScrollTopTrigger++
                                     HomeTab.FAVORITES -> favoritesScrollTopTrigger++
                                     else -> Unit
                                 }
                             } else {
-                                if (tab == HomeTab.FAVORITES) {
-                                    favoritesViewModel.refresh()
+                                when (tab) {
+                                    HomeTab.FAVORITES -> favoritesViewModel.refresh()
+                                    HomeTab.MESSAGES -> socialViewModel.refreshStats()
+                                    else -> Unit
                                 }
                                 selectedTabIndex = index
                             }
                         },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        icon = {
+                            if (tab == HomeTab.MESSAGES && socialState.stats.totalUnread > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge {
+                                            val count = socialState.stats.totalUnread
+                                            Text(if (count > 99) "99+" else count.toString())
+                                        }
+                                    },
+                                ) {
+                                    Icon(tab.icon, contentDescription = tab.label)
+                                }
+                            } else {
+                                Icon(tab.icon, contentDescription = tab.label)
+                            }
+                        },
                         label = { Text(tab.label) },
                     )
                 }
