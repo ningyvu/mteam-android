@@ -141,13 +141,21 @@ fun TorrentListScreen(
         level1Groups.firstOrNull { it.id == state.selectedLevel1Id }
     }
 
-    // 1:1 continuous scroll-linked connection driving both top bar and bottom nav bar smoothly
-    val nestedScrollConnection = remember(listState, barHideProgress) {
+    // 1:1 continuous scroll-linked connection driven only by actual LazyColumn scroll (consumed.y),
+    // so pulling down to refresh and pushing back up to cancel never hides the bars.
+    val nestedScrollConnection = remember(listState, barHideProgress, pullState) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val dy = available.y
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                val dy = consumed.y
                 val barHeight = topBarHeightPx
                 if (dy == 0f || barHeight <= 1f) return Offset.Zero
+
+                // Never hide bars while pull-to-refresh indicator is pulled or retracting
+                if (dy < 0f && pullState.distanceFraction > 0.001f) return Offset.Zero
 
                 // Scrolling down (dy < 0) increases hideProgress toward 1f;
                 // Scrolling up (dy > 0) decreases hideProgress toward 0f.
@@ -255,9 +263,7 @@ fun TorrentListScreen(
                         .padding(top = topBarHeightDp * (1f - hideProgress)),
                 )
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(nestedScrollConnection),
+            modifier = Modifier.fillMaxSize(),
         ) {
             when {
                 state.isLoading && state.items.isEmpty() -> {
@@ -290,7 +296,9 @@ fun TorrentListScreen(
                             bottom = listBottomPadding,
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(nestedScrollConnection),
                     ) {
                         items(state.items, key = { it.id }) { item ->
                             TorrentCard(
